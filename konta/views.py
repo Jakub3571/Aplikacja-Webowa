@@ -28,6 +28,7 @@ from .forms import (
     FormularzLogowania,
     FormularzPrzedmiotuUcznia,
     FormularzUcznia,
+    FormularzUstawienPlatnosci,
     FormularzUzytkownika,
     FormularzZmianyHasla,
     FormularzLekcjiCyklicznej,
@@ -39,6 +40,7 @@ from .models import (
     Dostepnosc,
     HistoriaZmian,
     Lekcja,
+    Naleznosc,
     Nauczyciel,
     OcenaLekcji,
     Pracownik,
@@ -48,7 +50,17 @@ from .models import (
     PrzypomnienieLekcji,
     RaportPlatnosci,
     Uczen,
+    UstawieniaPlatnosci,
+    Wplata,
     Zgloszenie,
+)
+
+from .platnosci import (
+    RODZAJE_OKRESOWE,
+    naleznosci_ucznia,
+    przeterminowane,
+    saldo_ucznia,
+    ustawienia_platnosci,
 )
 
 
@@ -2092,7 +2104,7 @@ def lekcje(request):
     # --- GET: sekcje etapów + wybór miesiąca (poprzedni / bieżący / następny) ---
     if nauczyciel:
         uczniowie_lista = [
-            u for u in Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia')
+            u for u in Uczen.objects.filter(zakonczona=False, zawieszona=False).prefetch_related('przedmioty_ucznia')
             if (u.korepetytor or '').strip().lower() == nazwa_nauczyciela
             or any(
                 (k.korepetytor or '').strip().lower() == nazwa_nauczyciela
@@ -2100,9 +2112,9 @@ def lekcje(request):
             )
         ]
     elif czy_szef(request.user) or czy_koordynator(request.user):
-        uczniowie_lista = list(Uczen.objects.filter(zakonczona=False))
+        uczniowie_lista = list(Uczen.objects.filter(zakonczona=False, zawieszona=False))
     else:
-        uczniowie_lista = list(Uczen.objects.filter(umowil=request.user, zakonczona=False))
+        uczniowie_lista = list(Uczen.objects.filter(umowil=request.user, zakonczona=False, zawieszona=False))
     fraza = (request.GET.get('szukaj') or '').strip().lower()
     if fraza:
         uczniowie_lista = [
@@ -2240,10 +2252,10 @@ def platnosci(request):
     Szef i koordynator (edycja i raporty, bez usuwania uczniów)."""
     if not (czy_szef(request.user) or czy_koordynator(request.user)):
         raise PermissionDenied
-    uczniowie_lista = Uczen.objects.filter(zaplacone=False, zakonczona=False, rozliczono_kiedy__isnull=True)
+    uczniowie_lista = Uczen.objects.filter(zaplacone=False, zakonczona=False, zawieszona=False, rozliczono_kiedy__isnull=True)
     uczniowie_cykliczni = uczniowie_lista.filter(zajecia_cykliczne=True)
     uczniowie_pojedynczy = uczniowie_lista.filter(zajecia_cykliczne=False)
-    zaplaconi = Uczen.objects.filter(zaplacone=True, zakonczona=False)
+    zaplaconi = Uczen.objects.filter(zaplacone=True, zakonczona=False, zawieszona=False)
     zaplaconi_cykliczni = zaplaconi.filter(zajecia_cykliczne=True)
     zaplaconi_pojedynczy = zaplaconi.filter(zajecia_cykliczne=False)
     historia = Uczen.objects.filter(zakonczona=False, rozliczono_kiedy__isnull=False).order_by('-rozliczono_kiedy')
@@ -2409,8 +2421,13 @@ def platnosci(request):
             'nauczyciele': sorted(nauczyciele_set),
         })
     rozliczenia_pracownikow.sort(key=lambda p: p['pracownik'].username)
+    dzis_plat = timezone.localdate()
+    zawieszeni = list(Uczen.objects.filter(zakonczona=False, zawieszona=True))
+    przeterm = przeterminowane(dzis_plat)
     for u in (list(uczniowie_cykliczni) + list(uczniowie_pojedynczy)
-              + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)):
+              + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)
+              + list(zawieszeni)):
+        u.saldo = saldo_ucznia(u, dzis_plat)
         u.lekcje_dane = _lekcje_cykliczne_dane(u)
         u.lekcje_json = json.dumps(u.lekcje_dane, ensure_ascii=False)
         u.lekcje_cykliczne_tekst = _lekcje_cykliczne_tekst(u)   # pierwszy miesiąc jako tekst (fallback bez JS)
@@ -2425,6 +2442,8 @@ def platnosci(request):
         'email_raportu': email_odbiorcy,
         'rozliczenia': rozliczenia,
         'rozliczenia_pracownikow': rozliczenia_pracownikow,
+        'zawieszeni': zawieszeni,
+        'przeterminowane': przeterm,
     })
 
 
@@ -3848,6 +3867,133 @@ def historia_zmian(request):
         'wpisy': wpisy[:300],
         'szukaj': szukaj,
     })
+
+@login_required
+def platnosci_ucznia(request, uczen_id):
+    """Karta płatności ucznia (szef/koordynator): ustawienia, saldo, należności, wpłaty
+    i akcje — Zapłacono (całość / częściowo), Dodatkowa lekcja, Zawieś / Wznów współpracę."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user)):
+        raise PermissionDenied
+    uczen = get_object_or_404(Uczen, pk=uczen_id)
+    u = ustawienia_platnosci(uczen)
+    if request.method == 'POST':
+        if 'zapisz_ustawienia' in request.POST:
+            # UWAGA: stary rodzaj trzeba przechwycić PRZED is_valid() — ModelForm
+            # podczas walidacji nadpisuje atrybuty instancji (u.rodzaj) nowymi wartościami
+            stary_rodzaj = u.rodzaj
+            form = FormularzUstawienPlatnosci(request.POST, instance=u)
+            if form.is_valid():
+                nowe = form.save(commit=False)
+                teraz = timezone.now()
+                if stary_rodzaj != nowe.rodzaj and nowe.rodzaj in RODZAJE_OKRESOWE:
+                    # przejście na płatność okresową w środku miesiąca:
+                    # za resztę miesiąca = pozostałe lekcje × cena dodatkowej lekcji,
+                    # a od następnego miesiąca stała kwota (okresy_start)
+                    miesiac_start = date(teraz.year, teraz.month, 1)
+                    if miesiac_start.month == 12:
+                        nastepny = date(miesiac_start.year + 1, 1, 1)
+                    else:
+                        nastepny = date(miesiac_start.year, miesiac_start.month + 1, 1)
+                    pozostale = Lekcja.objects.filter(
+                        uczen=uczen, odwolana=False,
+                        data__date__gte=teraz.date(), data__date__lt=nastepny,
+                    ).count()
+                    if pozostale:
+                        Naleznosc.objects.create(
+                            uczen=uczen,
+                            kwota=pozostale * nowe.cena_dodatkowej,
+                            termin=teraz.date(),
+                            opis=(f'Przejście na płatność okresową — reszta miesiąca '
+                                  f'({pozostale} lekcji × {nowe.cena_dodatkowej} zł)'),
+                            zrodlo='przejscie',
+                        )
+                        nowe.okresy_start = nastepny
+                nowe.save()
+                zaloguj_zmiane(
+                    request.user, 'zmiana_platnosci',
+                    f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — ustawienia płatności: {stary_rodzaj} → {nowe.rodzaj}, '
+                    f'kwota okresu {nowe.kwota_okresu or "—"} zł, termin {nowe.termin_dzien}., '
+                    f'cena lekcji {nowe.cena_lekcji} zł, dodatkowa {nowe.cena_dodatkowej} zł.',
+                    uczen,
+                )
+                messages.success(request, 'Zapisano ustawienia płatności.')
+                return redirect('platnosci_ucznia', uczen_id=uczen.id)
+            messages.error(request, 'Popraw błędy w ustawieniach płatności.')
+        elif 'zaplacono' in request.POST:
+            saldo = saldo_ucznia(uczen)
+            if saldo > 0:
+                Wplata.objects.create(
+                    uczen=uczen, kwota=saldo, data_wplywu=timezone.localdate(),
+                    tytul='Zapłacono — pełna kwota', nadawca='',
+                )
+                zaloguj_zmiane(
+                    request.user, 'zaplacono',
+                    f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zapłacono pełną kwotę {saldo} zł '
+                    f'(schodzi z listy przeterminowanych).', uczen,
+                )
+                messages.success(request, f'Zapisano wpłatę {saldo} zł — uczeń schodzi z listy przeterminowanych.')
+            else:
+                messages.info(request, 'Saldo ucznia nie jest dodatnie — nie ma czego spłacać.')
+        elif 'zaplacono_czesciowo' in request.POST:
+            try:
+                kwota = Decimal((request.POST.get('kwota') or '').replace(',', '.'))
+            except InvalidOperation:
+                kwota = None
+            if kwota is None or kwota <= 0:
+                messages.error(request, 'Podaj dodatnią kwotę wpłaty (same cyfry, przecinek lub kropka).')
+            else:
+                Wplata.objects.create(
+                    uczen=uczen, kwota=kwota, data_wplywu=timezone.localdate(),
+                    tytul=(request.POST.get('tytul') or '').strip() or 'Zapłata częściowa',
+                    nadawca='',
+                )
+                zaloguj_zmiane(
+                    request.user, 'zaplacono_czesciowo',
+                    f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — wpłata częściowa {kwota} zł.', uczen,
+                )
+                messages.success(request, f'Zapisano wpłatę {kwota} zł.')
+        elif 'dodatkowa_lekcja' in request.POST:
+            Naleznosc.objects.create(
+                uczen=uczen, kwota=u.cena_dodatkowej, termin=timezone.localdate(),
+                opis='Dodatkowa lekcja', zrodlo='dodatkowa',
+            )
+            zaloguj_zmiane(
+                request.user, 'dodatkowa_lekcja',
+                f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — dodatkowa lekcja (+{u.cena_dodatkowej} zł).', uczen,
+            )
+            messages.success(request, f'Doliczono dodatkową lekcję (+{u.cena_dodatkowej} zł).')
+        elif 'zawies' in request.POST:
+            uczen.zawieszona = True
+            uczen.zawieszono_kiedy = timezone.now()
+            uczen.save(update_fields=['zawieszona', 'zawieszono_kiedy'])
+            zaloguj_zmiane(
+                request.user, 'zawieszono',
+                f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zawieszono współpracę '
+                f'(naliczanie płatności i lekcje wstrzymane).', uczen,
+            )
+            messages.success(request, 'Zawieszono współpracę — naliczanie płatności i lekcje wstrzymane.')
+        elif 'wznow' in request.POST:
+            uczen.zawieszona = False
+            uczen.zawieszono_kiedy = None
+            uczen.save(update_fields=['zawieszona', 'zawieszono_kiedy'])
+            zaloguj_zmiane(
+                request.user, 'wznowiono',
+                f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — wznowiono współpracę.', uczen,
+            )
+            messages.success(request, 'Wznowiono współpracę.')
+        return redirect('platnosci_ucznia', uczen_id=uczen.id)
+    form = FormularzUstawienPlatnosci(instance=u)
+    dzis = timezone.localdate()
+    return render(request, 'konta/platnosci_ucznia.html', {
+        'uczen': uczen,
+        'u': u,
+        'form': form,
+        'saldo': saldo_ucznia(uczen, dzis),
+        'naleznosci': sorted(naleznosci_ucznia(uczen, dzis), key=lambda n: n['termin']),
+        'wplaty': list(Wplata.objects.filter(uczen=uczen)),
+        'dzis': dzis,
+    })
+
 
 def brak_dostepu(request, exception=None):
     """Strona 403 — brak uprawnień."""

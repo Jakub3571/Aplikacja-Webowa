@@ -4,6 +4,7 @@ from datetime import date
 
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 PRZEDMIOTY = [
     ('matematyka', 'matematyka'),
@@ -104,6 +105,8 @@ class Uczen(models.Model):
     # wtedy znika z kafelka „Zapłacone”, NIE wraca do nieopłaconych, tylko do historii
     rozliczono_kiedy = models.DateTimeField('rozliczono w raporcie', null=True, blank=True)
     zakonczona = models.BooleanField('współpraca zakończona (archiwum)', default=False)
+    zawieszona = models.BooleanField('współpraca zawieszona (np. na wakacje)', default=False)
+    zawieszono_kiedy = models.DateTimeField('zawieszono kiedy', null=True, blank=True)
     dodano = models.DateTimeField('data dodania', auto_now_add=True)
 
     class Meta:
@@ -367,6 +370,94 @@ class HistoriaZmian(models.Model):
 
     def __str__(self):
         return f'{self.kiedy:%d.%m.%Y %H:%M} — {self.kto} — {self.get_akcja_display()}'
+
+
+class UstawieniaPlatnosci(models.Model):
+    """Ustawienia płatności ucznia: rodzaj, kwota za okres, termin, ceny lekcji."""
+
+    RODZAJE = (
+        ('po_lekcji', 'po każdej lekcji'),
+        ('miesieczna', 'miesięczna'),
+        ('dwumiesieczna', 'co 2 miesiące'),
+        ('kwartalna', 'kwartalna'),
+        ('do_30_czerwca', 'z góry do końca roku szkolnego (30 czerwca)'),
+    )
+
+    uczen = models.OneToOneField(
+        Uczen, on_delete=models.CASCADE, related_name='ustawienia_platnosci', verbose_name='uczeń',
+    )
+    rodzaj = models.CharField('rodzaj płatności', max_length=20, choices=RODZAJE, default='po_lekcji')
+    kwota_okresu = models.DecimalField(
+        'kwota za okres (zł)', max_digits=8, decimal_places=2, null=True, blank=True,
+    )
+    termin_dzien = models.PositiveSmallIntegerField('termin płatności (dzień miesiąca)', default=10)
+    cena_lekcji = models.DecimalField('cena lekcji (zł)', max_digits=8, decimal_places=2, default=90)
+    cena_dodatkowej = models.DecimalField(
+        'cena dodatkowej lekcji (zł)', max_digits=8, decimal_places=2, default=90,
+    )
+    okresy_start = models.DateField(
+        'okresy liczone od (1. dzień miesiąca)', null=True, blank=True,
+        help_text='ustawiane automatycznie przy przejściu na płatność okresową w środku miesiąca',
+    )
+    zmieniono_kiedy = models.DateTimeField('zmieniono kiedy', auto_now=True)
+
+    class Meta:
+        verbose_name = 'ustawienia płatności'
+        verbose_name_plural = 'ustawienia płatności'
+
+    def __str__(self):
+        return f'{self.uczen} — {self.get_rodzaj_display()}'
+
+
+class Naleznosc(models.Model):
+    """Należność zapamiętana w bazie (dodatkowa lekcja, proporcja przy zmianie rodzaju, ręczna).
+    Należności „po lekcji” i okresowe są liczone dynamicznie w konta/platnosci.py."""
+
+    ZRODLA = (
+        ('przejscie', 'przejście na płatność okresową (reszta miesiąca)'),
+        ('dodatkowa', 'dodatkowa lekcja'),
+        ('reczna', 'ręczna'),
+    )
+
+    uczen = models.ForeignKey(
+        Uczen, on_delete=models.CASCADE, related_name='naleznosci', verbose_name='uczeń',
+    )
+    kwota = models.DecimalField('kwota (zł)', max_digits=8, decimal_places=2)
+    termin = models.DateField('termin płatności')
+    opis = models.CharField('opis', max_length=200, blank=True)
+    zrodlo = models.CharField('źródło', max_length=20, choices=ZRODLA, default='reczna')
+    aktywna = models.BooleanField('aktywna', default=True)
+    utworzona = models.DateTimeField('utworzona', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'należność'
+        verbose_name_plural = 'należności'
+        ordering = ['termin']
+
+    def __str__(self):
+        return f'{self.uczen} — {self.kwota} zł do {self.termin:%d.%m.%Y}'
+
+
+class Wplata(models.Model):
+    """Wpłata od rodzica (ręczna albo z importu bankowego; uczeń może być puste = nieprzypisana)."""
+
+    uczen = models.ForeignKey(
+        Uczen, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='wplaty', verbose_name='uczeń',
+    )
+    kwota = models.DecimalField('kwota (zł)', max_digits=8, decimal_places=2)
+    data_wplywu = models.DateField('data wpływu', default=timezone.localdate)
+    tytul = models.CharField('tytuł przelewu', max_length=300, blank=True)
+    nadawca = models.CharField('nadawca', max_length=200, blank=True)
+    utworzona = models.DateTimeField('utworzona', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'wpłata'
+        verbose_name_plural = 'wpłaty'
+        ordering = ['-data_wplywu', '-id']
+
+    def __str__(self):
+        return f'{self.kwota} zł — {self.uczen or "nieprzypisana"} ({self.data_wplywu:%d.%m.%Y})'
 
 
 class Lekcja(models.Model):

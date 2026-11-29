@@ -18,6 +18,7 @@ from .models import (
     PrzedmiotNauczyciela,
     PrzedmiotUcznia,
     Uczen,
+    UstawieniaPlatnosci,
 )
 
 WYBIERZ_PRZEDMIOT = [('', '— wybierz przedmiot —')] + list(PRZEDMIOTY)
@@ -217,6 +218,36 @@ class FormularzUcznia(forms.ModelForm):
             godziny, minuty = godzina.split(':')
             czas = time(int(godziny), int(minuty))
             dane['pierwsza_lekcja'] = timezone.make_aware(datetime.combine(data, czas))
+        return dane
+
+
+class FormularzUstawienPlatnosci(forms.ModelForm):
+    """Ustawienia płatności ucznia (etap 4b) — edytuje szef/koordynator na karcie płatności."""
+
+    class Meta:
+        model = UstawieniaPlatnosci
+        fields = ['rodzaj', 'kwota_okresu', 'termin_dzien', 'cena_lekcji', 'cena_dodatkowej']
+        labels = {
+            'rodzaj': 'rodzaj płatności',
+            'kwota_okresu': 'kwota za okres (zł)',
+            'termin_dzien': 'termin płatności (dzień miesiąca)',
+            'cena_lekcji': 'cena lekcji przy płatności „po każdej lekcji” (zł) — podpowiedź',
+            'cena_dodatkowej': 'cena dodatkowej lekcji (zł)',
+        }
+        help_texts = {
+            'rodzaj': '„Po każdej lekcji” to domyślne dla nowego ucznia; rodzaj można zmienić w każdej chwili.',
+            'kwota_okresu': 'wymagane przy rodzaju innym niż „po każdej lekcji”',
+            'termin_dzien': 'np. 10 (zwykle do 10., czasem do 20.)',
+        }
+
+    def clean(self):
+        dane = super().clean()
+        rodzaj = dane.get('rodzaj')
+        if rodzaj and rodzaj != 'po_lekcji' and not dane.get('kwota_okresu'):
+            raise forms.ValidationError('Podaj kwotę za okres dla wybranego rodzaju płatności.')
+        termin = dane.get('termin_dzien')
+        if termin is not None and not 1 <= termin <= 31:
+            self.add_error('termin_dzien', 'Termin to dzień miesiąca od 1 do 31.')
         return dane
 
 

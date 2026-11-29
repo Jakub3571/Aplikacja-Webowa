@@ -1,0 +1,115 @@
+{% extends 'konta/panel.html' %}
+{% block tytul %}Płatności: {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }} — Panel pracowniczy{% endblock %}
+{% block panel %}
+<div class="platnosci-uklad">
+  <section class="karta">
+    <h2>Płatności — {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</h2>
+    <p class="podpowiedz">
+      Korepetytor: {{ uczen.korepetytor }} · przedmiot: {{ uczen.przedmiot }} ({{ uczen.poziom }}) ·
+      kto umówił: {{ uczen.kto_umowil }}
+      {% if uczen.zawieszona %} · <strong>ZAWIESZONY</strong>{% endif %}
+    </p>
+    <p style="font-size: 1.1rem;">
+      Saldo:
+      {% if saldo > 0 %}<strong style="color: #b00">{{ saldo }} zł — uczeń winien</strong>
+      {% elif saldo < 0 %}<strong style="color: #080">{{ saldo }} zł — nadpłata</strong>
+      {% else %}0 zł{% endif %}
+    </p>
+    <p>
+      <a class="przycisk-maly" href="{% url 'edytuj_ucznia' uczen.id %}">Edytuj dane ucznia</a>
+      <a class="przycisk-maly" href="{% url 'platnosci' %}">&larr; Wróć do płatności</a>
+    </p>
+
+    <h3>Ustawienia płatności</h3>
+    <form method="post" class="formularz" style="max-width: 34rem;">
+      {% csrf_token %}
+      <input type="hidden" name="zapisz_ustawienia" value="1" />
+      {{ form.as_p }}
+      <button type="submit">Zapisz ustawienia</button>
+    </form>
+    <p class="podpowiedz">
+      Przy płatności „po każdej lekcji” cena lekcji to tylko podpowiedź (90 zł podstawa / 120 zł rozszerzenie) —
+      aplikacja sama nic nie zapisuje. Przy przejściu na płatność okresową w środku miesiąca aplikacja doliczy
+      resztę miesiąca jako: pozostałe lekcje × cena dodatkowej lekcji; od następnego miesiąca płaci stałą kwotę.
+    </p>
+
+    <h3>Akcje</h3>
+    <div style="display: flex; flex-wrap: wrap; gap: .75rem; align-items: end;">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="zaplacono" value="1" />
+        <button type="submit" class="przycisk-zaplac">Zapłacono (całość)</button>
+      </form>
+      <form method="post" style="display: flex; gap: .5rem; align-items: end;">
+        {% csrf_token %}
+        <input type="hidden" name="zaplacono_czesciowo" value="1" />
+        <label>Zapłacono częściowo — kwota zł
+          <input type="text" name="kwota" placeholder="np. 70" size="6" required />
+        </label>
+        <label>tytuł <input type="text" name="tytul" placeholder="np. BLIK Tomek 11.2026" size="18" /></label>
+        <button type="submit" class="przycisk-maly">Zapisz wpłatę</button>
+      </form>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="dodatkowa_lekcja" value="1" />
+        <button type="submit" class="przycisk-maly">＋ Dodatkowa lekcja (+{{ u.cena_dodatkowej }} zł)</button>
+      </form>
+      {% if uczen.zawieszona %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="wznow" value="1" />
+        <button type="submit" class="przycisk-maly">▶ Wznów współpracę</button>
+      </form>
+      {% else %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="zawies" value="1" />
+        <button type="submit" class="przycisk-maly">⏸ Zawieś współpracę</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="karta">
+    <h2>Należności</h2>
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-naleznosci" data-szukanie="wylaczone">
+        <thead><tr><th>Termin</th><th>Kwota</th><th>Opis</th><th>Źródło</th></tr></thead>
+        <tbody>
+          {% for n in naleznosci %}
+          <tr{% if n.termin < dzis %} class="wiersz-czerwony"{% endif %}>
+            <td>{{ n.termin|date:"d.m.Y" }}</td>
+            <td>{{ n.kwota }} zł</td>
+            <td>{{ n.opis }}</td>
+            <td>{{ n.zrodlo }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="pusto">Brak należności.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="karta">
+    <h2>Wpłaty</h2>
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-wplaty" data-szukanie="wylaczone">
+        <thead><tr><th>Data wpływu</th><th>Kwota</th><th>Tytuł</th><th>Nadawca</th></tr></thead>
+        <tbody>
+          {% for w in wplaty %}
+          <tr>
+            <td>{{ w.data_wplywu|date:"d.m.Y" }}</td>
+            <td>{{ w.kwota }} zł</td>
+            <td>{{ w.tytul }}</td>
+            <td>{{ w.nadawca }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4" class="pusto">Brak wpłat.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

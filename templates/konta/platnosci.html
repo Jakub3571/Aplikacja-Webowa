@@ -1,6 +1,48 @@
 {% extends 'konta/panel.html' %} {% block tytul %}Płatności — Panel pracowniczy{% endblock %} {% block panel %}
 <div class="platnosci-uklad">
     <section class="karta">
+        <h2>Przeterminowane płatności</h2>
+        <p class="podpowiedz">Uczniowie, którym minął termin płatności, a saldo jest na minusie. Kliknięcie ucznia otwiera kartę płatności.</p>
+        {% if przeterminowane %}
+        <div class="tabela-wrapper">
+            <table class="tabela tabela-siata" id="tabela-przeterminowane" data-szukanie="wylaczone">
+                <thead><tr><th>Uczeń</th><th>Kto umówił</th><th>Winien</th><th></th></tr></thead>
+                <tbody>
+                    {% for w in przeterminowane %}
+                    <tr class="wiersz-czerwony">
+                        <td><a href="{% url 'platnosci_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a></td>
+                        <td>{{ w.uczen.kto_umowil }}</td>
+                        <td><strong>{{ w.kwota }} zł</strong></td>
+                        <td><a class="przycisk-maly" href="{% url 'platnosci_ucznia' w.uczen.id %}">Płatności</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="pusto">Brak przeterminowanych płatności.</p>
+        {% endif %}
+    </section>
+    {% if zawieszeni %}
+    <section class="karta">
+        <h2>Zawieszeni uczniowie</h2>
+        <div class="tabela-wrapper">
+            <table class="tabela tabela-siata" id="tabela-zawieszeni" data-szukanie="wylaczone">
+                <thead><tr><th>Uczeń</th><th>Saldo</th><th></th></tr></thead>
+                <tbody>
+                    {% for uczen in zawieszeni %}
+                    <tr>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a> <span class="licznik">zawieszony</span></td>
+                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł</strong>{% else %}{{ uczen.saldo }} zł{% endif %}</td>
+                        <td><a class="przycisk-maly" href="{% url 'platnosci_ucznia' uczen.id %}">Płatności</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+    <section class="karta">
         <h2>Płatności — zajęcia cykliczne</h2>
         <div class="pole-szukania" style="margin-bottom: 1rem">
             <input
@@ -36,7 +78,7 @@
                                 <button type="submit" class="przycisk-zaplac">Zapłacone</button>
                             </form>
                         </td>
-                        <td>{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</td>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                         <td>{{ uczen.korepetytor }}</td>
                         <td>{{ uczen.kto_umowil }}</td>
                         <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
@@ -109,7 +151,7 @@
                                 <button type="submit" class="przycisk-zaplac">Zapłacone</button>
                             </form>
                         </td>
-                        <td>{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</td>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                         <td>{{ uczen.korepetytor }}</td>
                         <td>{{ uczen.kto_umowil }}</td>
                         <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
@@ -273,7 +315,7 @@
                                 <button type="submit" class="przycisk-usun">Cofnij</button>
                             </form>
                         </td>
-                        <td>{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</td>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                                                 <td>{{ uczen.korepetytor }}</td>
                         <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
                                                 <td>
@@ -346,7 +388,7 @@
                                 <button type="submit" class="przycisk-usun">Cofnij</button>
                             </form>
                         </td>
-                        <td>{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</td>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                         <td>{{ uczen.korepetytor }}</td>
                         <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
                         <td>
@@ -422,7 +464,7 @@
             <tbody>
                 {% for uczen in historia %}
                 <tr>
-                    <td>{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</td>
+                    <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                     <td>{{ uczen.przedmiot }}</td>
                                         <td>{{ uczen.korepetytor }}</td>
                     <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
