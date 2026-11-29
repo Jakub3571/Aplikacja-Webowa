@@ -14,6 +14,7 @@ from django.contrib.auth.views import PasswordResetConfirmView
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
+from django.db.models import Q
 from django.core.mail import send_mail
 from django.http import HttpResponse, JsonResponse, request
 from django.shortcuts import get_object_or_404, redirect, render
@@ -36,6 +37,7 @@ from .models import (
     POZIOMY_NAUCZYCIELA,
     PRZEDMIOTY,
     Dostepnosc,
+    HistoriaZmian,
     Lekcja,
     Nauczyciel,
     OcenaLekcji,
@@ -1026,6 +1028,8 @@ def edytuj_ucznia(request, uczen_id):
             stary_korepetytor = uczen.korepetytor
             zapisany = form.save(commit=False)
             zapisany.pierwsza_lekcja = form.cleaned_data.get('pierwsza_lekcja') or uczen.pierwsza_lekcja
+            zmienione = ', '.join(form.changed_data) or 'brak zmian'
+            zaloguj_zmiane(request.user, 'edycja_ucznia', f'{zapisany.imie_ucznia} {zapisany.nazwisko_rodzica} — zmienione pola: {zmienione}.', zapisany)
             zapisany.save()
             # zmiana korepetytora: zwalniamy blokady godzin u poprzedniego
             if stary_korepetytor and stary_korepetytor.strip().lower() != (zapisany.korepetytor or '').strip().lower():
@@ -1078,6 +1082,7 @@ def usun_ucznia(request, uczen_id):
     if request.method == 'POST':
         zwolnij_blokady_ucznia(uczen)
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
+        zaloguj_zmiane(request.user, 'usunieto_ucznia', f'Uczeń {imie} — usunięty wraz z lekcjami.', uczen)
         uczen.delete()
         messages.success(request, f'Uczeń {imie} został usunięty wraz z lekcjami.')
         return redirect('lekcje')
@@ -1145,6 +1150,7 @@ def zakoncz_ucznia(request, uczen_id):
         zwolnij_blokady_ucznia(uczen)
         uczen.zakonczona = True
         uczen.save(update_fields=['zakonczona'])
+        zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zakończono współpracę, trafił do archiwum.', uczen)
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
         messages.success(request, f'Współpraca z uczniem {imie} zakończona — trafił do archiwum. Godziny u korepetytora zwolnione.')
         return redirect('lekcje')
@@ -1159,6 +1165,7 @@ def przywroc_ucznia(request, uczen_id):
         raise PermissionDenied
     uczen.zakonczona = False
     uczen.save(update_fields=['zakonczona'])
+    zaloguj_zmiane(request.user, 'przywrocono_ucznia', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — przywrócono z archiwum.', uczen)
     imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
     # czyscimy znaczniki "przypomnienie wyslane" z czasow archiwum — inaczej
     # przypomnienia dla przyszlych lekcji nigdy by nie poszly
@@ -2063,6 +2070,7 @@ def lekcje(request):
             if akcja == 'umow_ponownie' and lekcja_stara and not lekcja_stara.odwolana:
                 lekcja_stara.odwolana = True
                 lekcja_stara.save(update_fields=['odwolana'])
+                zaloguj_zmiane(request.user, 'odwolano_lekcje', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — odwołano lekcję {timezone.localtime(lekcja_stara.data):%d.%m.%Y %H:%M} (umówiono ponownie).', uczen)
             data_lekcji = timezone.make_aware(start_dt)
             Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True)
             Dostepnosc.objects.get_or_create(
@@ -2248,6 +2256,7 @@ def platnosci(request):
         uczen.zaplacone = True
         uczen.save()
         messages.success(request, f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — oznaczono jako opłacone.')
+        zaloguj_zmiane(request.user, 'zaplacono', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — oznaczono jako opłacone (zakładka Płatności).', uczen)
         return redirect('platnosci')
 
     if request.method == 'POST' and 'odznacz_zaplacone' in request.POST:
@@ -2255,6 +2264,7 @@ def platnosci(request):
         uczen.zaplacone = False
         uczen.save()
         messages.info(request, f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — cofnięto status opłacone.')
+        zaloguj_zmiane(request.user, 'odznaczono_zaplacone', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — cofnięto status opłacone (zakładka Płatności).', uczen)
         return redirect('platnosci')
 
     if request.method == 'POST' and 'usun_ucznia' in request.POST:
@@ -2263,6 +2273,7 @@ def platnosci(request):
             raise PermissionDenied
         uczen = get_object_or_404(Uczen, pk=request.POST['uczen_id'])
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
+        zaloguj_zmiane(request.user, 'usunieto_ucznia', f'{imie} — usunięto z listy (zakładka Płatności).', uczen)
         uczen.delete()
         messages.success(request, f'{imie} — usunięto z listy.')
         return redirect('platnosci')
@@ -3064,6 +3075,7 @@ def umow_lekcje_cykliczna(request, uczen_id):
                 stara.odwolana = True
                 stara.save(update_fields=['odwolana'])
                 odwolane += 1
+                zaloguj_zmiane(request.user, 'odwolano_lekcje', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — odwołano {odwolane} starych terminów (edycja zajęć cyklicznych).', uczen)
         utworzone = 0
         pominiete_konflikt = 0
 
@@ -3458,6 +3470,7 @@ def zazalenie(request):
                 strona=request.POST.get('strona', ''),
             )
             messages.success(request, 'Zgłoszenie zapisane.')
+            zaloguj_zmiane(request.user, 'zgloszenie', f'Zgłoszenie ({kategoria}) ze strony {request.POST.get("strona", "")}: {notatka[:200]}')
         else:
             messages.error(request, 'Wybierz kategorię i napisz treść zgłoszenia.')
         ref = request.META.get('HTTP_REFERER') or ''
@@ -3800,6 +3813,40 @@ def baza_uczniow(request):
         'link_poprzedni': _query(rok=poprzedni_rok, miesiac=poprzedni_miesiac),
         'link_nastepny': _query(rok=nastepny_rok, miesiac=nastepny_miesiac),
         'statystyki': statystyki,
+    })
+
+def zaloguj_zmiane(user, akcja, opis, uczen=None):
+    """Zapisuje wpis w historii zmian. Logowanie nigdy nie może zepsuć akcji."""
+    try:
+        HistoriaZmian.objects.create(
+            kto=user if (user and getattr(user, 'is_authenticated', False)) else None,
+            akcja=akcja,
+            opis=opis,
+            uczen=uczen,
+        )
+    except Exception:
+        pass
+
+
+@login_required
+def historia_zmian(request):
+    """Historia zmian — kto, kiedy i co zmienił. TYLKO szef/koordynator."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user)):
+        raise PermissionDenied
+    szukaj = (request.GET.get('szukaj') or '').strip()
+    wpisy = HistoriaZmian.objects.select_related('kto', 'uczen').all()
+    if szukaj:
+        wpisy = wpisy.filter(
+            Q(opis__icontains=szukaj)
+            | Q(kto__username__icontains=szukaj)
+            | Q(kto__first_name__icontains=szukaj)
+            | Q(kto__last_name__icontains=szukaj)
+            | Q(uczen__imie_ucznia__icontains=szukaj)
+            | Q(uczen__nazwisko_rodzica__icontains=szukaj)
+        )
+    return render(request, 'konta/historia.html', {
+        'wpisy': wpisy[:300],
+        'szukaj': szukaj,
     })
 
 def brak_dostepu(request, exception=None):

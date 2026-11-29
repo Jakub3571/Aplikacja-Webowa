@@ -11,6 +11,12 @@ from konta.models import Dostepnosc, Lekcja, Nauczyciel, OcenaLekcji, Pracownik,
 from konta.views import _etap_ucznia
 
 
+def _url_miesiac(dt, baza='/lekcje/'):
+    """URL widoku miesięcznego dla miesiąca danej daty — testy odporne na przełom miesiąca."""
+    lok = timezone.localtime(dt)
+    return f'{baza}?rok={lok.year}&miesiac={lok.month}'
+
+
 class PanelSetteraTests(TestCase):
     def setUp(self):
         self.admin = Pracownik.objects.create_superuser('admin', 'a@f.pl', 'Sup3rHaslo!')
@@ -38,7 +44,7 @@ class PanelSetteraTests(TestCase):
 
     def test_naglowek_i_sekcja_nowi(self):
         self.client.force_login(self.setter)
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(self.uczen.pierwsza_lekcja))
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'Umówieni uczniowie')
         self.assertContains(r, 'Nowi uczniowie')
@@ -48,12 +54,12 @@ class PanelSetteraTests(TestCase):
     def test_etapy_w_sekcjach(self):
         self.client.force_login(self.setter)
         lekcja = self._lekcja(self.uczen, timezone.now() - timedelta(days=2))
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(lekcja.data))
         self.assertContains(r, 'Do potwierdzenia')
         self.assertEqual(_etap_ucznia(self.uczen), 'do_potwierdzenia')
         OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=True, temat='Ułamki', skupienie=5, zadanie_domowe='-')
         self.assertEqual(_etap_ucznia(self.uczen), 'odbyla')
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(lekcja.data))
         self.assertContains(r, 'Odbyła się')
         self.assertContains(r, 'Ułamki')
         ocena = OcenaLekcji.objects.get(lekcja=lekcja)
@@ -61,7 +67,7 @@ class PanelSetteraTests(TestCase):
         ocena.powod_nieodbycia = 'odwolal_rodzic'
         ocena.save()
         self.assertEqual(_etap_ucznia(self.uczen), 'nie_odbyla')
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(lekcja.data))
         self.assertContains(r, 'Nie odbyła się')
         self.assertContains(r, 'odwołał rodzic')
 
@@ -149,11 +155,12 @@ class PanelSetteraTests(TestCase):
         )
         lekcja_stara = self._lekcja(stary, timezone.now() - timedelta(days=60))
         OcenaLekcji.objects.create(lekcja=lekcja_stara, odbyla_sie=True, temat='stara', skupienie=5, zadanie_domowe='-')
-        dzis = date.today()
-        r = self.client.get(f'/lekcje/?rok={dzis.year}&miesiac={dzis.month}')
+        kasia_m = timezone.localtime(self.uczen.pierwsza_lekcja)
+        r = self.client.get(f'/lekcje/?rok={kasia_m.year}&miesiac={kasia_m.month}')
         self.assertContains(r, 'Kasia')
         self.assertNotContains(r, 'Ola')
-        stary_rok = (dzis.year, dzis.month - 2) if dzis.month > 2 else (dzis.year - 1, dzis.month + 10)
+        stary_m = timezone.localtime(lekcja_stara.data)
+        stary_rok = (stary_m.year, stary_m.month)
         r = self.client.get(f'/lekcje/?rok={stary_rok[0]}&miesiac={stary_rok[1]}')
         self.assertContains(r, 'Ola')
         self.assertNotContains(r, 'Kasia')
@@ -165,12 +172,12 @@ class PanelSetteraTests(TestCase):
         self.client.force_login(self.setter)
         lekcja = self._lekcja(self.uczen, timezone.now() - timedelta(hours=30))
         OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=True, temat='x', skupienie=5, zadanie_domowe='-')
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(lekcja.data))
         self.assertContains(r, 'wiersz-czerwony')
         ocena = OcenaLekcji.objects.get(lekcja=lekcja)
         for pole in ('wrazenia_zebrane', 'oplacona', 'kolejna_umowiona', 'na_fanpage'):
             self.client.post('/lekcje/', {'akcja': 'checkbox', 'ocena_id': ocena.id, 'pole': pole, 'wartosc': '1'})
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(lekcja.data))
         self.assertNotContains(r, 'wiersz-czerwony')
 
     def test_bez_uprawnien_do_cudzego_ucznia(self):
@@ -187,7 +194,7 @@ class PanelSetteraTests(TestCase):
 
     def test_szef_widzi_wszystkich(self):
         self.client.force_login(self.admin)
-        r = self.client.get('/lekcje/')
+        r = self.client.get(_url_miesiac(self.uczen.pierwsza_lekcja))
         self.assertContains(r, 'Kasia')
 
 class WyszukiwanieSekcjiTests(TestCase):

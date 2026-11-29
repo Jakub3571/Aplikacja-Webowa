@@ -1408,7 +1408,8 @@ class LekcjeCykliczneTests(TestCase):
         self.uczen.save()
         Lekcja.objects.create(uczen=self.uczen, data=self.uczen.pierwsza_lekcja)
         self.client.force_login(self.pracownik)
-        r = self.client.get('/lekcje/')
+        lok = timezone.localtime(self.uczen.pierwsza_lekcja)
+        r = self.client.get(f'/lekcje/?rok={lok.year}&miesiac={lok.month}')
         self.assertContains(r, 'Umówieni uczniowie')
         self.assertContains(r, 'Nowi uczniowie')
         self.assertContains(r, 'Kasia')
@@ -2183,7 +2184,8 @@ class KalendarzZbiorczyTests(TestCase):
         )
         Lekcja.objects.create(uczen=self.uczen, data=self.uczen.pierwsza_lekcja)  # dziś 17:00
         self.anna = Nauczyciel.objects.create(imie='Anna', nazwisko='Nowak', email='a@n.pl')
-        inny_dzien = dzis + timedelta(days=3)
+        # nie wychodzimy poza bieżący miesiąc (inaczej test pada na przełomie miesiąca)
+        inny_dzien = dzis + timedelta(days=3) if dzis.day <= 25 else dzis - timedelta(days=3)
         Dostepnosc.objects.create(
             nauczyciel=self.anna, data_od=inny_dzien, data_do=inny_dzien,
             godzina_od=time(9, 0), godzina_do=time(12, 0),

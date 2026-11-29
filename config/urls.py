@@ -65,7 +65,7 @@ urlpatterns = [
     path('uzytkownicy/<int:user_id>/usun/', views.usun_konto, name='usun_konto'),
     path('zazalenia/', views.zazalenie, name='zazalenia'),
     path('zgloszenia/', views.zgloszenia, name='zgloszenia'),
-    
+    path('historia/', views.historia_zmian, name='historia'),
     path('api/contact', views.api_contact, name='api_contact_ns'),
     path('api/contact/', views.api_contact, name='api_contact'),
     path('api/content', views.api_content, name='api_content_ns'),

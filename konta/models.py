@@ -326,6 +326,48 @@ class RaportPlatnosci(models.Model):
     def __str__(self):
         return f'Raport z {self.wyslano:%d.%m.%Y %H:%M} — {self.email_odbiorcy}'
 
+class HistoriaZmian(models.Model):
+    """Log audytowy: kto, kiedy i co zmienił w panelu (płatności, uczniowie, lekcje, zgłoszenia)."""
+
+    AKCJE = (
+        ('zaplacono', 'oznaczono jako zapłacone'),
+        ('odznaczono_zaplacone', 'cofnięto status opłacone'),
+        ('zaplacono_czesciowo', 'wpłata częściowa'),
+        ('wplata', 'dodano wpłatę'),
+        ('zmiana_kwoty', 'zmiana kwoty'),
+        ('dodatkowa_lekcja', 'dodatkowa lekcja'),
+        ('edycja_ucznia', 'edycja danych ucznia'),
+        ('usunieto_ucznia', 'usunięcie ucznia'),
+        ('odwolano_lekcje', 'odwołanie lekcji'),
+        ('zakonczono_wspolprace', 'zakończenie współpracy (archiwum)'),
+        ('przywrocono_ucznia', 'przywrócenie ucznia z archiwum'),
+        ('zawieszono', 'zawieszenie współpracy'),
+        ('wznowiono', 'wznowienie współpracy'),
+        ('zmiana_platnosci', 'zmiana ustawień płatności'),
+        ('import_bankowy', 'import wpłat z banku'),
+        ('zgloszenie', 'nowe zgłoszenie'),
+    )
+
+    kto = models.ForeignKey(
+        'Pracownik', on_delete=models.SET_NULL, null=True,
+        related_name='zmiany', verbose_name='kto',
+    )
+    kiedy = models.DateTimeField('kiedy', auto_now_add=True)
+    akcja = models.CharField('akcja', max_length=30, choices=AKCJE)
+    opis = models.TextField('opis')
+    uczen = models.ForeignKey(
+        'Uczen', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='historia', verbose_name='uczeń',
+    )
+
+    class Meta:
+        verbose_name = 'wpis historii zmian'
+        verbose_name_plural = 'historia zmian'
+        ordering = ['-kiedy']
+
+    def __str__(self):
+        return f'{self.kiedy:%d.%m.%Y %H:%M} — {self.kto} — {self.get_akcja_display()}'
+
 
 class Lekcja(models.Model):
     """Pojedyncza lekcja ucznia zapisana w kalendarzu lekcji."""

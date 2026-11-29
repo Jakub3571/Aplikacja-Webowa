@@ -1,0 +1,39 @@
+{% extends 'konta/panel.html' %}
+{% block tytul %}Historia zmian — Panel pracowniczy{% endblock %}
+{% block panel %}
+<div class="platnosci-uklad">
+  <section class="karta">
+    <h2>Historia zmian</h2>
+    <p class="podpowiedz">Kto, kiedy i co zmienił w panelu (płatności, uczniowie, lekcje, zgłoszenia).</p>
+
+    <form method="get" class="baza-filtry" action="{% url 'historia' %}">
+      <label>Szukaj
+        <input type="text" name="szukaj" value="{{ szukaj }}" placeholder="opis, osoba, uczeń..." />
+      </label>
+      <button type="submit" class="przycisk-maly">Szukaj</button>
+      {% if szukaj %}<a href="{% url 'historia' %}">Wyczyść</a>{% endif %}
+    </form>
+
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-historia" data-szukanie="wylaczone">
+        <thead>
+          <tr><th>Kiedy</th><th>Kto</th><th>Akcja</th><th>Opis</th><th>Uczeń</th></tr>
+        </thead>
+        <tbody>
+          {% for w in wpisy %}
+          <tr>
+            <td>{{ w.kiedy|date:"d.m.Y H:i" }}</td>
+            <td>{{ w.kto.get_full_name|default:w.kto.username|default:"—" }}</td>
+            <td>{{ w.get_akcja_display }}</td>
+            <td>{{ w.opis }}</td>
+            <td>{% if w.uczen %}<a href="{% url 'edytuj_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a>{% else %}—{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="pusto">Brak wpisów.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
