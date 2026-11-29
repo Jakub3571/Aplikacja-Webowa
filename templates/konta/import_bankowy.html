@@ -1,0 +1,86 @@
+{% extends 'konta/panel.html' %} {% block tytul %}Import z banku — Panel pracowniczy{% endblock %} {% block panel %}
+<div class="platnosci-uklad">
+  <section class="karta">
+    <h2>Import z banku (CSV — Nest Bank)</h2>
+    <p class="podpowiedz">
+      Wyeksportuj historię konta w Nest Banku do CSV i wrzuć plik tutaj. System sam dopasuje wpłaty
+      do uczniów po <strong>zapamiętanych nadawcach</strong> i podpowie ucznia po tytule
+      („imię i nazwisko dziecka + miesiąc lub dzień lekcji”). Powtórzony import tego samego pliku
+      nie dubluje wpłat. Proś rodziców o BLIK z tytułem: <em>imię i nazwisko dziecka + miesiąc/dzień lekcji</em>.
+    </p>
+    <form method="post" enctype="multipart/form-data" class="formularz" style="max-width: 34rem;">
+      {% csrf_token %}
+      <input type="hidden" name="upload" value="1" />
+      <label>Plik CSV z banku <input type="file" name="plik" accept=".csv,text/csv" required /></label>
+      <button type="submit\">Importuj wpłaty</button>
+    </form>
+    <p><a class="przycisk-maly" href="{% url 'platnosci' %}">&larr; Wróć do płatności</a></p>
+  </section>
+
+  <section class="karta">
+    <h2>Nieprzypisane wpłaty ({{ wiersze|length }})</h2>
+    <p class="podpowiedz">
+      Wybierz ucznia — jedna osoba = cała kwota. Zaznacz <strong>kilku uczniów</strong> i wpisz części,
+      żeby podzielić jedną wpłatę (rodzeństwo, np. „za Tomka i Janka Kowalskich”; części muszą sumować się
+      do kwoty wpłaty). „Zapamiętaj nadawcę” — kolejne wpłaty od tego nadawcy dopasują się same.
+      Podświetona podpowiedź = znaleziono ucznia w tytule/nadawcy.
+    </p>
+    {% if wiersze %}
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-nieprzypisane" data-szukanie="wylaczone">
+        <thead><tr><th>Data</th><th>Kwota</th><th>Tytuł</th><th>Nadawca</th><th>Przypisanie</th></tr></thead>
+        <tbody>
+          {% for wiersz in wiersze %}
+          {% with w=wiersz.w %}
+          <tr>
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="przypisz" value="1" />
+              <input type="hidden" name="wp" value="{{ w.id }}" />
+            <td>{{ w.data_wplywu|date:"d.m.Y" }}</td>
+            <td><strong>{{ w.kwota }} zł</strong></td>
+            <td>{{ w.tytul }}</td>
+            <td>{{ w.nadawca }}</td>
+            <td>
+              <select name="uczniowie" multiple size="4" style="min-width: 12rem;">
+                {% for u in uczniowie %}
+                <option value="{{ u.id }}"{% if u.id in wiersz.sug %} selected{% endif %}>{{ u.imie_ucznia }} {{ u.nazwisko_rodzica }}{% if u.id in wiersz.sug %} ★{% endif %}</option>
+                {% endfor %}
+              </select>
+              <div style="margin-top:.25rem;">
+                {% for u in uczniowie %}
+                <label style="font-size:.8rem; margin-right:.5rem;">{{ u.imie_ucznia }} <input type="text" name="kwota_{{ u.id }}" size="5" placeholder="część zł" /></label>
+                {% endfor %}
+              </div>
+              <label style="display:block; margin-top:.25rem;"><input type="checkbox" name="zapamietaj" value="1" /> zapamiętaj nadawcę</label>
+              <button type="submit" class="przycisk-maly" style="margin-top:.25rem;">Przypisz / podziel</button>
+            </td>
+            </form>
+          </tr>
+          {% endwith %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="pusto">Brak nieprzypisanych wpłat — wszystko dopasowane.</p>
+    {% endif %}
+  </section>
+
+  {% if nadawcy %}
+  <section class="karta">
+    <h2>Zapamiętani nadawcy ({{ nadawcy|length }})</h2>
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-nadawcy">
+        <thead><tr><th>Nadawca</th><th>Uczeń</th></tr></thead>
+        <tbody>
+          {% for n in nadawcy %}
+          <tr><td>{{ n.nazwa }}</td><td>{{ n.uczen.imie_ucznia }} {{ n.uczen.nazwisko_rodzica }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

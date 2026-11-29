@@ -450,6 +450,8 @@ class Wplata(models.Model):
     tytul = models.CharField('tytuł przelewu', max_length=300, blank=True)
     nadawca = models.CharField('nadawca', max_length=200, blank=True)
     utworzona = models.DateTimeField('utworzona', auto_now_add=True)
+    import_hash = models.CharField('hash wiersza importu CSV', max_length=64, blank=True, db_index=True)
+    rozdzielona = models.BooleanField('rozdzielona między kilku uczniów', default=False)
 
     class Meta:
         verbose_name = 'wpłata'
@@ -458,6 +460,23 @@ class Wplata(models.Model):
 
     def __str__(self):
         return f'{self.kwota} zł — {self.uczen or "nieprzypisana"} ({self.data_wplywu:%d.%m.%Y})'
+
+
+class Nadawca(models.Model):
+    """Zapamiętany nadawca przelewu → uczeń (pierwsza wpłata przypisana ręcznie, dalej samo)."""
+
+    nazwa = models.CharField('nadawca (jak w banku)', max_length=200)
+    nazwa_norm = models.CharField('nadawca znormalizowany', max_length=200, unique=True)
+    uczen = models.ForeignKey(Uczen, on_delete=models.CASCADE, related_name='nadawcy', verbose_name='uczeń')
+    utworzona = models.DateTimeField('utworzona', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'nadawca'
+        verbose_name_plural = 'nadawcy'
+        ordering = ['nazwa']
+
+    def __str__(self):
+        return f'{self.nazwa} → {self.uczen}'
 
 
 class Lekcja(models.Model):

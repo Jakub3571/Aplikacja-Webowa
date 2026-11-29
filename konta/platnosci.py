@@ -102,7 +102,7 @@ def saldo_ucznia(uczen, do_dnia=None):
     if do_dnia is None:
         do_dnia = timezone.localdate()
     naleznosci = sum((n['kwota'] for n in naleznosci_ucznia(uczen, do_dnia)), Decimal('0'))
-    wplaty = Wplata.objects.filter(uczen=uczen).aggregate(s=Sum('kwota'))['s'] or Decimal('0')
+    wplaty = Wplata.objects.filter(uczen=uczen, rozdzielona=False).aggregate(s=Sum('kwota'))['s'] or Decimal('0')
     return naleznosci - wplaty
 
 

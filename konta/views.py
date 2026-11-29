@@ -39,6 +39,7 @@ from .models import (
     PRZEDMIOTY,
     Dostepnosc,
     HistoriaZmian,
+    Nadawca,
     Lekcja,
     Naleznosc,
     Nauczyciel,
@@ -62,6 +63,7 @@ from .platnosci import (
     saldo_ucznia,
     ustawienia_platnosci,
 )
+from .import_bankowy import norm_tekst, parsuj_csv, sugestie_uczniow
 
 
 MIESIACE = [
@@ -3994,6 +3996,125 @@ def platnosci_ucznia(request, uczen_id):
         'dzis': dzis,
     })
 
+
+
+@login_required
+def import_bankowy(request):
+    """Etap 4c: import historii wpłat z CSV banku (Nest Bank) + przypisywanie
+    nieprzypisanych wpłat ręcznie (z opcją „zapamiętaj nadawcę”); jedna wpłata
+    może być podzielona między kilku uczniów (np. rodzeństwo)."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user)):
+        raise PermissionDenied
+    if request.method == 'POST' and 'upload' in request.POST:
+        plik = request.FILES.get('plik')
+        if not plik:
+            messages.error(request, 'Wybierz plik CSV z historią konta z banku.')
+            return redirect('import_bankowy')
+        try:
+            wiersze, naglowki = parsuj_csv(plik)
+        except Exception as e:
+            messages.error(request, f'Nie udało się odczytać pliku CSV: {e}')
+            return redirect('import_bankowy')
+        if not wiersze:
+            wykryte = ', '.join(naglowki[:12]) if naglowki else '(brak nagłówka)'
+            messages.error(request, f'Nie znaleziono wpływów (dodatnich kwot) w pliku. Wykryte kolumny: {wykryte}')
+            return redirect('import_bankowy')
+        nowe = auto = duplikaty = 0
+        for w in wiersze:
+            if Wplata.objects.filter(import_hash=w['hash']).exists():
+                duplikaty += 1
+                continue
+            uczen = None
+            nd = Nadawca.objects.filter(nazwa_norm=norm_tekst(w['nadawca'])).first()
+            if nd:
+                uczen = nd.uczen
+                auto += 1
+            Wplata.objects.create(
+                uczen=uczen, kwota=w['kwota'], data_wplywu=w['data'],
+                tytul=w['tytul'][:300], nadawca=w['nadawca'][:200],
+                import_hash=w['hash'],
+            )
+            nowe += 1
+        zaloguj_zmiane(
+            request.user, 'import_bankowy',
+            f'Import CSV z banku: nowych wpłat {nowe}, dopasowanych automatycznie (pamięć nadawców) {auto}, '
+            f'duplikatów pominiętych {duplikaty}.',
+        )
+        msg = f'Zaimportowano {nowe} nowych wpłat (automatycznie: {auto}, duplikaty: {duplikaty}).'
+        if nowe > auto:
+            msg += ' Nieprzypisane wpłaty są na tej stronie niżej — przypisz je ręcznie.'
+        messages.success(request, msg)
+        return redirect('import_bankowy')
+    if request.method == 'POST' and 'przypisz' in request.POST:
+        w = get_object_or_404(Wplata, pk=request.POST.get('wp'), uczen__isnull=True, rozdzielona=False)
+        ids = [int(i) for i in request.POST.getlist('uczniowie') if str(i).isdigit()]
+        zapamietaj = bool(request.POST.get('zapamietaj'))
+        if not ids:
+            messages.error(request, 'Wybierz ucznia (albo kilku — wtedy podzielisz wpłatę).')
+            return redirect('import_bankowy')
+        uczniowie = list(Uczen.objects.filter(id__in=ids, zakonczona=False))
+        if len(uczniowie) != len(ids):
+            messages.error(request, 'Wybrano ucznia, który jest już w archiwum.')
+            return redirect('import_bankowy')
+        if len(uczniowie) == 1:
+            u = uczniowie[0]
+            w.uczen = u
+            w.save(update_fields=['uczen'])
+            if zapamietaj and w.nadawca:
+                Nadawca.objects.update_or_create(
+                    nazwa_norm=norm_tekst(w.nadawca),
+                    defaults={'nazwa': w.nadawca[:200], 'uczen': u},
+                )
+            zaloguj_zmiane(
+                request.user, 'przypisano_wplate',
+                f'Wpłata {w.kwota} zł ({w.data_wplywu}, „{w.tytul}”, nadawca: {w.nadawca or "—"}) '
+                f'→ {u.imie_ucznia} {u.nazwisko_rodzica}' + (' — zapamiętano nadawcę.' if zapamietaj else '.'),
+                u,
+            )
+            messages.success(request, f'Przypisano wpłatę {w.kwota} zł uczniowi {u.imie_ucznia} {u.nazwisko_rodzica}.')
+            return redirect('import_bankowy')
+        # podział jednej wpłaty między kilku uczniów (np. „za Tomka i Janka Kowalskich”)
+        czesci = []
+        for u in uczniowie:
+            raw = (request.POST.get(f'kwota_{u.id}') or '').replace(',', '.').strip()
+            try:
+                kw = Decimal(raw)
+            except InvalidOperation:
+                kw = None
+            if kw is None or kw <= 0:
+                messages.error(request, f'Podaj dodatnią część kwoty dla: {u.imie_ucznia} {u.nazwisko_rodzica}.')
+                return redirect('import_bankowy')
+            czesci.append((u, kw))
+        suma = sum(k for _, k in czesci)
+        if suma != w.kwota:
+            messages.error(request, f'Części ({suma} zł) nie sumują się do kwoty wpłaty ({w.kwota} zł). Popraw podział.')
+            return redirect('import_bankowy')
+        w.rozdzielona = True
+        w.save(update_fields=['rozdzielona'])
+        for u, kw in czesci:
+            Wplata.objects.create(
+                uczen=u, kwota=kw, data_wplywu=w.data_wplywu, tytul=w.tytul[:300],
+                nadawca=w.nadawca[:200], import_hash=(w.import_hash or '') + f'#{u.id}',
+            )
+        # UWAGA: przy podziale między kilku uczniów nadawcy NIE zapamiętujemy (nazwa_norm jest unikalna
+        # i mapuje na jednego ucznia) — kolejne wpłaty tego nadawcy znów trafią do podziału z podpowiedzią ★
+        zaloguj_zmiane(
+            request.user, 'podzielono_wplate',
+            f'Wpłata {w.kwota} zł ({w.data_wplywu}, „{w.tytul}”, nadawca: {w.nadawca or "—"}) podzielona: '
+            + ', '.join(f'{u.imie_ucznia} {u.nazwisko_rodzica} = {kw} zł' for u, kw in czesci) + '.',
+        )
+        messages.success(request, f'Podzielono wpłatę {w.kwota} zł między {len(czesci)} uczniów.')
+        if zapamietaj:
+            messages.info(request, 'Nadawcy nie zapamiętano (podział między kilku uczniów) — kolejne wpłaty od tego nadawcy znów będą do podziału, z podpowiedzią ★.')
+        return redirect('import_bankowy')
+    nieprzypisane = list(Wplata.objects.filter(uczen__isnull=True, rozdzielona=False).order_by('-data_wplywu', '-id')[:100])
+    uczniowie = list(Uczen.objects.filter(zakonczona=False).order_by('nazwisko_rodzica', 'imie_ucznia'))
+    wiersze = [{'w': w, 'sug': [u.id for u in sugestie_uczniow(w.tytul, w.nadawca)]} for w in nieprzypisane]
+    return render(request, 'konta/import_bankowy.html', {
+        'wiersze': wiersze,
+        'uczniowie': uczniowie,
+        'nadawcy': list(Nadawca.objects.select_related('uczen').order_by('nazwa')[:200]),
+    })
 
 def brak_dostepu(request, exception=None):
     """Strona 403 — brak uprawnień."""

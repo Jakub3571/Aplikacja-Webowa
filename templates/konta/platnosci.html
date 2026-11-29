@@ -1,5 +1,6 @@
 {% extends 'konta/panel.html' %} {% block tytul %}Płatności — Panel pracowniczy{% endblock %} {% block panel %}
 <div class="platnosci-uklad">
+    <p><a class="przycisk-maly" href="{% url 'import_bankowy' %}">⇪ Import z banku (CSV)</a></p>
     <section class="karta">
         <h2>Przeterminowane płatności</h2>
         <p class="podpowiedz">Uczniowie, którym minął termin płatności, a saldo jest na minusie. Kliknięcie ucznia otwiera kartę płatności.</p>

@@ -47,6 +47,7 @@ urlpatterns = [
     path('lekcja/<int:lekcja_id>/ocena/', views.ocena_lekcji, name='ocena_lekcji'),
     path('platnosci/', views.platnosci, name='platnosci'),
     path('platnosci/uczen/<int:uczen_id>/', views.platnosci_ucznia, name='platnosci_ucznia'),
+    path('platnosci/import-bank/', views.import_bankowy, name='import_bankowy'),
     path('zmiana-hasla/', views.zmiana_hasla, name='zmiana_hasla'),
     path('uzytkownicy/', views.uzytkownicy, name='uzytkownicy'),
     path('uzytkownicy/<int:user_id>/przelacz-szefa/', views.przelacz_szefa, name='przelacz_szefa'),
