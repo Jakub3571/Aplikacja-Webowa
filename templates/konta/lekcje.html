@@ -46,7 +46,7 @@
         </thead>
         <tbody>
           {% for w in sekcje.nowi %}
-          <tr>
+          <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_tekst }}</td>
@@ -78,7 +78,7 @@
         </thead>
         <tbody>
           {% for w in sekcje.do_potwierdzenia %}
-          <tr>
+          <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_tekst }}</td>
@@ -126,7 +126,7 @@
         </thead>
         <tbody>
           {% for w in sekcje.odbyla %}
-          <tr class="{% if w.czerwony %}wiersz-czerwony{% endif %}">
+          <tr class="{% if w.czerwony %}wiersz-czerwony{% endif %}" id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_tekst }}</td>
@@ -193,7 +193,7 @@
         </thead>
         <tbody>
           {% for w in sekcje.nie_odbyla %}
-          <tr>
+          <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_tekst }}</td>

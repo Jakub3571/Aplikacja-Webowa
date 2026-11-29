@@ -74,7 +74,7 @@
 <button type="button" id="przycisk-zazalenia" class="przycisk-kalendarz">✉ Zażalenia / pomysły</button>
 <div id="okno-zazalenia" class="karta" style="display:none">
   <h3>Zażalenie / pomysł</h3>
-  <form method="post" action="{% url 'zazalenia' %}" class="formularz">
+  <form method="post" action="{% url 'zazalenia' %}" class="formularz" onsubmit="var b=this.querySelector('button[type=submit]'); if(b){b.disabled=true;}">
     {% csrf_token %}
     <input type="hidden" name="strona" value="{{ request.get_full_path }}">
     <label>W jakiej sprawie:</label>

@@ -1,4 +1,6 @@
 import calendar
+import csv
+import io
 import json
 import re
 from datetime import date, datetime, time, timedelta
@@ -15,7 +17,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.db.models import Q
-from django.core.mail import send_mail
+from django.core.mail import EmailMessage, send_mail
 from django.http import HttpResponse, JsonResponse, request
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -29,6 +31,7 @@ from .forms import (
     FormularzPrzedmiotuUcznia,
     FormularzUcznia,
     FormularzUstawienPlatnosci,
+    FormularzUstawienProwizji,
     FormularzUzytkownika,
     FormularzZmianyHasla,
     FormularzLekcjiCyklicznej,
@@ -52,6 +55,7 @@ from .models import (
     RaportPlatnosci,
     Uczen,
     UstawieniaPlatnosci,
+    UstawieniaProwizji,
     Wplata,
     Zgloszenie,
 )
@@ -931,6 +935,23 @@ def edytuj_ucznia(request, uczen_id):
     uczen = get_object_or_404(Uczen, pk=uczen_id)
     if not czy_szef(request.user) and not czy_koordynator(request.user) and uczen.umowil_id != request.user.id:
         raise PermissionDenied
+
+    # fanpage może zaznaczać TYLKO szef (prowizja 10 zł liczy się od tego checkboxa)
+    if request.method == 'POST' and 'przelacz_fanpage' in request.POST:
+        if not czy_szef(request.user):
+            raise PermissionDenied
+        uczen.na_fanpage = not uczen.na_fanpage
+        uczen.save(update_fields=['na_fanpage'])
+        zaloguj_zmiane(
+            request.user, 'zmiana_fanpage',
+            f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — przerzucony na fanpage: {"TAK" if uczen.na_fanpage else "NIE"}.',
+            uczen,
+        )
+        messages.success(
+            request,
+            f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}: fanpage {"zaznaczony" if uczen.na_fanpage else "odznaczony"}.',
+        )
+        return redirect('edytuj_ucznia', uczen_id=uczen.id)
 
     # --- dodatkowe przedmioty ucznia: dodawanie ---
     if request.method == 'POST' and 'dodaj_przedmiot' in request.POST:
@@ -2047,10 +2068,18 @@ def lekcje(request):
             pole = request.POST.get('pole', '')
             if pole not in ('wrazenia_zebrane', 'oplacona', 'kolejna_umowiona', 'na_fanpage'):
                 return redirect('lekcje')
+            if pole == 'na_fanpage' and not czy_szef(request.user):
+                raise PermissionDenied  # fanpage tylko szef
             if not _moze_zarzadzac_uczniem(request.user, ocena.lekcja.uczen):
                 raise PermissionDenied
             setattr(ocena, pole, request.POST.get('wartosc') == '1')
             ocena.save(update_fields=[pole])
+            if pole == 'na_fanpage':
+                # prowizja liczy fanpage z karty ucznia — trzymamy jedno źródło prawdy
+                u = ocena.lekcja.uczen
+                if u.na_fanpage != ocena.na_fanpage:
+                    u.na_fanpage = ocena.na_fanpage
+                    u.save(update_fields=['na_fanpage'])
             return redirect('lekcje')
         if akcja in ('umow_kolejna', 'umow_ponownie'):
             if akcja == 'umow_kolejna':
@@ -2248,6 +2277,113 @@ def _lekcje_cykliczne_dane(uczen):
     return wynik
 
 
+
+def _ustawienia_prowizji():
+    """Ustawienia prowizji (singleton) — domyślnie 50 zł / 10 zł."""
+    ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})
+    return ust
+
+
+def _odbyte_z_feedbackiem(qs):
+    """Lekcje odbyte (nieodwołane) Z feedbackiem korepetytora (ocena + „odbyła się")."""
+    return qs.filter(odwolana=False, ocena__isnull=False, ocena__odbyla_sie=True)
+
+
+def _pierwsza_odbyta_lekcja(uczen):
+    """Pierwsza odbyta (z feedbackiem) lekcja ucznia — miesiąc, do którego liczy się prowizja."""
+    return _odbyte_z_feedbackiem(Lekcja.objects.filter(uczen=uczen)).order_by('data').first()
+
+
+def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
+    """Rozliczenia za miesiąc (etap 4d).
+    Korepetytor: tylko lekcje ODBYTE Z FEEDBACKIEM opłaconych uczniów w tym miesiącu,
+    kwota = stawka (przedmiot+poziom) × liczba takich lekcji.
+    Setter: prowizja = (uczniowie z odbytą 1. lekcją w tym miesiącu) × stawka_1lekcja
+            + (ci z nich na fanpage) × stawka_fanpage. Stawki z Ustawień."""
+    stawki = _ustawienia_prowizji()
+    rozliczenia = []
+    for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):
+        nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
+        nazwa_low = nazwa.strip().lower()
+        jego_uczniowie = [
+            u for u in wszyscy_uczniowie
+            if (u.korepetytor or '').strip().lower() == nazwa_low
+            or any((k.korepetytor or '').strip().lower() == nazwa_low for k in u.przedmioty_ucznia.all())
+        ]
+        if not jego_uczniowie:
+            continue
+        zaplacone_uczniowie = [u for u in jego_uczniowie if u.zaplacone]
+        kwota = Decimal('0')
+        liczba_odbytych = 0
+        for u in zaplacone_uczniowie:
+            if (u.korepetytor or '').strip().lower() == nazwa_low:
+                odbyte = _odbyte_z_feedbackiem(Lekcja.objects.filter(
+                    uczen=u, przedmiot_karta__isnull=True,
+                    data__year=rok, data__month=miesiac,
+                )).count()
+                liczba_odbytych += odbyte
+                kwota += nauczyciel.stawka_dla(u.przedmiot, u.poziom) * odbyte
+            for karta in u.przedmioty_ucznia.all():
+                if (karta.korepetytor or '').strip().lower() == nazwa_low:
+                    odbyte = _odbyte_z_feedbackiem(Lekcja.objects.filter(
+                        uczen=u, przedmiot_karta=karta,
+                        data__year=rok, data__month=miesiac,
+                    )).count()
+                    liczba_odbytych += odbyte
+                    kwota += nauczyciel.stawka_dla(karta.przedmiot, karta.poziom) * odbyte
+        rozliczenia.append({
+            'nauczyciel': nauczyciel,
+            'liczba_uczniow': len(jego_uczniowie),
+            'liczba_zaplaconych': len(zaplacone_uczniowie),
+            'liczba_odbytych': liczba_odbytych,
+            'kwota': kwota,
+        })
+    # prowizje osób umawiających (setterów) za miesiąc
+    pracownicy_z_uczniami = {}
+    for u in wszyscy_uczniowie:
+        if u.umowil_id:
+            pracownicy_z_uczniami.setdefault(u.umowil_id, []).append(u)
+    rozliczenia_pracownikow = []
+    for pracownik_id, uczniowie_prac in pracownicy_z_uczniami.items():
+        pracownik = Pracownik.objects.filter(pk=pracownik_id).first()
+        if not pracownik:
+            continue
+        liczba_odbytych_prac = _odbyte_z_feedbackiem(Lekcja.objects.filter(
+            uczen__in=uczniowie_prac, data__year=rok, data__month=miesiac,
+        )).count()
+        nauczyciele_set = set()
+        nowi_lekcja = 0
+        nowi_fanpage = 0
+        for u in uczniowie_prac:
+            pl = _pierwsza_odbyta_lekcja(u)
+            if pl and pl.data.year == rok and pl.data.month == miesiac:
+                nowi_lekcja += 1
+                if u.na_fanpage:
+                    nowi_fanpage += 1
+            if u.korepetytor:
+                nauczyciele_set.add(u.korepetytor.strip())
+            for k in u.przedmioty_ucznia.all():
+                if k.korepetytor:
+                    nauczyciele_set.add(k.korepetytor.strip())
+        prowizja = nowi_lekcja * stawki.prowizja_pierwsza_lekcja + nowi_fanpage * stawki.prowizja_fanpage
+        rozliczenia_pracownikow.append({
+            'pracownik': pracownik,
+            'liczba_uczniow': len(uczniowie_prac),
+            'liczba_zaplaconych': len([u for u in uczniowie_prac if u.zaplacone]),
+            'liczba_odbytych': liczba_odbytych_prac,
+            'nauczyciele': sorted(nauczyciele_set),
+            'nowi_lekcja': nowi_lekcja,
+            'nowi_fanpage': nowi_fanpage,
+            'prowizja': prowizja,
+            'prowizja_txt': (
+                f'{nowi_lekcja}×{stawki.prowizja_pierwsza_lekcja} zł'
+                + (f' + {nowi_fanpage}×{stawki.prowizja_fanpage} zł fanpage' if nowi_fanpage else '')
+            ),
+        })
+    rozliczenia_pracownikow.sort(key=lambda p: p['pracownik'].username)
+    return rozliczenia, rozliczenia_pracownikow, stawki
+
+
 @login_required
 def platnosci(request):
     """Zakładka płatności: lista uczniów, statusy zapłacone i wysyłka raportu.
@@ -2340,89 +2476,18 @@ def platnosci(request):
         )
         return redirect('platnosci')
     teraz = timezone.now()
-    rozliczenia = []
-    for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):
-        nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
-        nazwa_low = nazwa.strip().lower()
-        # uczniowie, u których ten nauczyciel uczy: głównego przedmiotu LUB dodatkowego
-        jego_uczniowie = [
-            u for u in wszyscy_uczniowie
-            if (u.korepetytor or '').strip().lower() == nazwa_low
-            or any(
-                (k.korepetytor or '').strip().lower() == nazwa_low
-                for k in u.przedmioty_ucznia.all()
-            )
-        ]
-        if jego_uczniowie:
-            zaplacone_uczniowie = [u for u in jego_uczniowie if u.zaplacone]
-            # kwota = suma stawek za kazda ODBYTA lekcje oplaconych uczniow
-            # TYLKO z przedmiotow tego nauczyciela (glownego i dodatkowych):
-            # liczemy lekcje do teraz, pomijamy odwolane
-            kwota = 0
-            liczba_odbytych = 0
-            for u in zaplacone_uczniowie:
-                # lekcje głównego przedmiotu (jeśli nauczyciel jest głównym korepetytorem)
-                if (u.korepetytor or '').strip().lower() == nazwa_low:
-                    odbyte = Lekcja.objects.filter(
-                        uczen=u,
-                        przedmiot_karta__isnull=True,
-                        odwolana=False,
-                        data__lte=teraz,
-                    ).count()
-                    liczba_odbytych += odbyte
-                    kwota += nauczyciel.stawka_dla(u.przedmiot, u.poziom) * odbyte
-                # lekcje dodatkowych przedmiotów tego nauczyciela
-                for karta in u.przedmioty_ucznia.all():
-                    if (karta.korepetytor or '').strip().lower() == nazwa_low:
-                        odbyte = Lekcja.objects.filter(
-                            uczen=u,
-                            przedmiot_karta=karta,
-                            odwolana=False,
-                            data__lte=teraz,
-                        ).count()
-                        liczba_odbytych += odbyte
-                        kwota += nauczyciel.stawka_dla(karta.przedmiot, karta.poziom) * odbyte
-            rozliczenia.append({
-                'nauczyciel': nauczyciel,
-                'liczba_uczniow': len(jego_uczniowie),
-                'liczba_zaplaconych': len(zaplacone_uczniowie),
-                'liczba_odbytych': liczba_odbytych,
-                'kwota': kwota,
-            })
-    # rozliczenie pracownikow (osob wpisujacych uczniow): licznik odbytych lekcji
-    # uczniow, ktorych dany pracownik wpisal — tylko lekcje ODBYTE (nie odwolane, nie przyszle)
-    rozliczenia_pracownikow = []
-    pracownicy_z_uczniami = {}
-    for u in wszyscy_uczniowie:
-        klucz = u.umowil_id
-        if klucz:
-            pracownicy_z_uczniami.setdefault(klucz, []).append(u)
-    for pracownik_id, uczniowie_prac in pracownicy_z_uczniami.items():
-        pracownik = Pracownik.objects.filter(pk=pracownik_id).first()
-        if not pracownik:
-            continue
-        # zliczamy ODBYTE lekcje wszystkich uczniow tego pracownika + ich nauczyciele
-        liczba_odbytych_prac = 0
-        nauczyciele_set = set()
-        for u in uczniowie_prac:
-            liczba_odbytych_prac += Lekcja.objects.filter(
-                uczen=u,
-                odwolana=False,
-                data__lte=teraz,
-            ).count()
-            if u.korepetytor:
-                nauczyciele_set.add(u.korepetytor.strip())
-            for k in u.przedmioty_ucznia.all():
-                if k.korepetytor:
-                    nauczyciele_set.add(k.korepetytor.strip())
-        rozliczenia_pracownikow.append({
-            'pracownik': pracownik,
-            'liczba_uczniow': len(uczniowie_prac),
-            'liczba_zaplaconych': len([u for u in uczniowie_prac if u.zaplacone]),
-            'liczba_odbytych': liczba_odbytych_prac,
-            'nauczyciele': sorted(nauczyciele_set),
-        })
-    rozliczenia_pracownikow.sort(key=lambda p: p['pracownik'].username)
+    try:
+        roz_rok = int(request.GET.get('rok', teraz.year))
+        roz_miesiac = int(request.GET.get('miesiac', teraz.month))
+    except (TypeError, ValueError):
+        roz_rok, roz_miesiac = teraz.year, teraz.month
+    if not 1 <= roz_miesiac <= 12:
+        roz_rok, roz_miesiac = teraz.year, teraz.month
+    roz_poprz = (roz_rok - 1, 12) if roz_miesiac == 1 else (roz_rok, roz_miesiac - 1)
+    roz_nast = (roz_rok + 1, 1) if roz_miesiac == 12 else (roz_rok, roz_miesiac + 1)
+    rozliczenia, rozliczenia_pracownikow, stawki_prowizji = _rozliczenia_za_miesiac(
+        roz_rok, roz_miesiac, wszyscy_uczniowie,
+    )
     dzis_plat = timezone.localdate()
     zawieszeni = list(Uczen.objects.filter(zakonczona=False, zawieszona=True))
     przeterm = przeterminowane(dzis_plat)
@@ -2444,6 +2509,12 @@ def platnosci(request):
         'email_raportu': email_odbiorcy,
         'rozliczenia': rozliczenia,
         'rozliczenia_pracownikow': rozliczenia_pracownikow,
+        'roz_rok': roz_rok,
+        'roz_miesiac': roz_miesiac,
+        'roz_miesiac_nazwa': MIESIACE[roz_miesiac - 1],
+        'roz_poprz': roz_poprz,
+        'roz_nast': roz_nast,
+        'stawki_prowizji': stawki_prowizji,
         'zawieszeni': zawieszeni,
         'przeterminowane': przeterm,
     })
@@ -3478,20 +3549,54 @@ def cms_strony(request):
     """Stary CMS wyłączony — treścią strony zarządza się teraz w nowym panelu /cms/ (SSO)."""
     return redirect('/cms/')
 
+def _link_do_lekcji(zg):
+    """URL /lekcje/?rok=..&miesiac=..#uczen-.. dla zgłoszenia z danymi (lekcja_id / uczen_id / dzien).
+    Zwraca None, gdy zgłoszenie nie dotyczy konkretnego ucznia/lekcji."""
+    dane = zg.dane or {}
+    uczen_id = dane.get('uczen_id')
+    lok = None
+    lekcja_id = dane.get('lekcja_id')
+    if lekcja_id:
+        lekcja = Lekcja.objects.filter(pk=lekcja_id).select_related('uczen').first()
+        if lekcja:
+            uczen_id = uczen_id or lekcja.uczen_id
+            lok = timezone.localtime(lekcja.data)
+    if not uczen_id:
+        return None
+    if lok is None and dane.get('dzien'):
+        try:
+            lok = timezone.make_aware(datetime.combine(date.fromisoformat(dane['dzien']), time(12, 0)))
+        except ValueError:
+            lok = None
+    if lok is None:
+        lok = timezone.now()
+    return f'/lekcje/?rok={lok.year}&miesiac={lok.month}#uczen-{uczen_id}'
+
+
 @login_required
 def zazalenie(request):
     if request.method == 'POST':
         kategoria = request.POST.get('kategoria', '')
         notatka = request.POST.get('notatka', '').strip()
+        strona = request.POST.get('strona', '')
         if kategoria in KATEGORIE_ZAZALEN and notatka:
-            Zgloszenie.objects.create(
-                autor=request.user,
-                kategoria=kategoria,
-                tresc=notatka,
-                strona=request.POST.get('strona', ''),
-            )
-            messages.success(request, 'Zgłoszenie zapisane.')
-            zaloguj_zmiane(request.user, 'zgloszenie', f'Zgłoszenie ({kategoria}) ze strony {request.POST.get("strona", "")}: {notatka[:200]}')
+            # blokada podwójnego wysłania (dwuklik „Wyślij”): identyczne zgłoszenie
+            # od tego samego użytkownika w ciągu 10 s = dubel → ignorujemy
+            dubel = Zgloszenie.objects.filter(
+                autor=request.user, kategoria=kategoria, tresc=notatka, strona=strona,
+                utworzone__gte=timezone.now() - timedelta(seconds=10),
+            ).exists()
+            if dubel:
+                messages.info(request, 'To zgłoszenie zostało już wysłane — ignoruję powtórzenie.')
+            else:
+                Zgloszenie.objects.create(
+                    autor=request.user,
+                    kategoria=kategoria,
+                    tresc=notatka,
+                    strona=strona,
+                )
+                messages.success(request, 'Zgłoszenie zapisane.')
+                zaloguj_zmiane(request.user, 'zgloszenie', f'Zgłoszenie ({kategoria}) ze strony {strona}: {notatka[:200]}')
         else:
             messages.error(request, 'Wybierz kategorię i napisz treść zgłoszenia.')
         ref = request.META.get('HTTP_REFERER') or ''
@@ -3520,9 +3625,14 @@ def zgloszenia(request):
         return redirect('zgloszenia')
     dzis = timezone.localdate()
     granica = date(dzis.year, dzis.month, 1)
+    aktywne = list(Zgloszenie.objects.filter(zrealizowane=False).select_related('autor'))
+    zrealizowane = list(Zgloszenie.objects.filter(zrealizowane=True, zrealizowane_kiedy__date__gte=granica).select_related('autor', 'zrealizowane_przez'))
+    # przycisk „Przejdź do lekcji” — miesiąc lekcji + kotwica wiersza ucznia na /lekcje/
+    for z in aktywne + zrealizowane:
+        z.link_do_lekcji = _link_do_lekcji(z)
     return render(request, 'konta/zgloszenia.html', {
-        'aktywne': Zgloszenie.objects.filter(zrealizowane=False).select_related('autor'),
-        'zrealizowane': Zgloszenie.objects.filter(zrealizowane=True, zrealizowane_kiedy__date__gte=granica).select_related('autor', 'zrealizowane_przez'),
+        'aktywne': aktywne,
+        'zrealizowane': zrealizowane,
     })
 
 def _zastosuj_zgloszenie(zg, post=None):
@@ -4115,6 +4225,109 @@ def import_bankowy(request):
         'uczniowie': uczniowie,
         'nadawcy': list(Nadawca.objects.select_related('uczen').order_by('nazwa')[:200]),
     })
+
+
+@login_required
+def ustawienia(request):
+    """Ustawienia panelu — TYLKO szef. Na razie: stawki prowizji dla osób umawiających."""
+    if not czy_szef(request.user):
+        raise PermissionDenied
+    ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})
+    if request.method == 'POST' and 'zapisz_prowizje' in request.POST:
+        form = FormularzUstawienProwizji(request.POST, instance=ust)
+        if form.is_valid():
+            stare = (ust.prowizja_pierwsza_lekcja, ust.prowizja_fanpage)
+            nowe = form.save()
+            zaloguj_zmiane(
+                request.user, 'zmiana_ustawien',
+                f'Stawki prowizji: 1. lekcja {stare[0]} zł → {nowe.prowizja_pierwsza_lekcja} zł, '
+                f'fanpage {stare[1]} zł → {nowe.prowizja_fanpage} zł.',
+            )
+            messages.success(request, 'Zapisano stawki prowizji.')
+            return redirect('ustawienia')
+        messages.error(request, 'Popraw błędy w formularzu (kwoty dodatnie, cyfry).')
+    else:
+        form = FormularzUstawienProwizji(instance=ust)
+    return render(request, 'konta/ustawienia.html', {'form': form, 'ust': ust})
+
+
+@login_required
+def raport_rozliczen(request):
+    """Raport rozliczeń za miesiąc (etap 4d): korepetytorzy (odbyte lekcje z feedbackiem,
+    kwoty) + prowizje setterów. GET ?pobierz=1 → plik CSV; POST wyslij → e-mail do księgowej."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user)):
+        raise PermissionDenied
+    teraz = timezone.now()
+    zrodlo = request.POST if request.method == 'POST' else request.GET
+    try:
+        rok = int(zrodlo.get('rok', teraz.year))
+        miesiac = int(zrodlo.get('miesiac', teraz.month))
+    except (TypeError, ValueError):
+        rok, miesiac = teraz.year, teraz.month
+    if not 1 <= miesiac <= 12:
+        rok, miesiac = teraz.year, teraz.month
+    wszyscy = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
+    rozliczenia, prowizje, stawki = _rozliczenia_za_miesiac(rok, miesiac, wszyscy)
+
+    def buduj_csv():
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=';')
+        w.writerow(['Raport rozliczeń', f'{miesiac:02d}.{rok}'])
+        w.writerow([])
+        w.writerow(['Korepetytor', 'przedmioty (poziom): stawka', 'odbyte lekcje z feedbackiem', 'do wyplaty (zł)'])
+        for r in rozliczenia:
+            n = r['nauczyciel']
+            prz = ', '.join(f'{p.przedmiot} ({p.poziom}): {p.stawka} zł' for p in n.przedmioty.all()) or f'{n.stawka} zł'
+            w.writerow([f'{n.imie} {n.nazwisko}', prz, r['liczba_odbytych'], str(r['kwota']).replace('.', ',')])
+        w.writerow([])
+        w.writerow(['Osoba umawiająca (setter)', 'nowi z 1. lekcją w miesiącu', 'w tym na fanpage', 'prowizja (zł)'])
+        for p in prowizje:
+            w.writerow([
+                p['pracownik'].get_full_name() or p['pracownik'].username,
+                p['nowi_lekcja'], p['nowi_fanpage'], str(p['prowizja']).replace('.', ','),
+            ])
+        w.writerow([])
+        w.writerow([f'Stawki prowizji: 1. lekcja {stawki.prowizja_pierwsza_lekcja} zł, fanpage {stawki.prowizja_fanpage} zł'])
+        return buf.getvalue()
+
+    if request.method == 'POST' and 'wyslij' in request.POST:
+        email = (request.POST.get('email_ksiegowej') or '').strip()
+        if not email:
+            messages.error(request, 'Podaj adres e-mail księgowej.')
+            return redirect(f'/platnosci/raport-rozliczen/?rok={rok}&miesiac={miesiac}')
+        tresc = buduj_csv()
+        nazwa_pliku = f'raport_rozliczen_{rok}-{miesiac:02d}.csv'
+        try:
+            mail = EmailMessage(
+                subject=f'[{miesiac:02d}.{rok}] Raport rozliczeń — panel pracowniczy',
+                body=f'W załączniku raport rozliczeń za {miesiac:02d}.{rok} (CSV: osoba, liczba godzin, kwoty).',
+                to=[email],
+            )
+            mail.attach(nazwa_pliku, tresc.encode('utf-8-sig'), 'text/csv')
+            mail.send()
+        except Exception as e:
+            from pathlib import Path as _P
+            import datetime as _dt
+            with open(_P(settings.BASE_DIR) / 'logi_maili.txt', 'a', encoding='utf-8') as f:
+                f.write(f'{_dt.datetime.now():%Y-%m-%d %H:%M:%S} | raport_rozliczen | {e}\n')
+            messages.error(request, f'Nie udało się wysłać maila: {e}')
+            return redirect(f'/platnosci/raport-rozliczen/?rok={rok}&miesiac={miesiac}')
+        RaportPlatnosci.objects.create(
+            zawartosc=tresc, email_odbiorcy=email,
+            wyslal=request.user.get_full_name() or request.user.username,
+        )
+        zaloguj_zmiane(
+            request.user, 'wyslano_raport_rozliczen',
+            f'Raport rozliczeń {miesiac:02d}.{rok} wysłany e-mailem do {email} (załącznik CSV).',
+        )
+        messages.success(request, f'Raport rozliczeń za {miesiac:02d}.{rok} wysłany na adres {email}.')
+        return redirect(f'/platnosci/raport-rozliczen/?rok={rok}&miesiac={miesiac}')
+    if request.GET.get('pobierz') == '1':
+        tresc = buduj_csv()
+        odp = HttpResponse(tresc.encode('utf-8-sig'), content_type='text/csv; charset=utf-8')
+        odp['Content-Disposition'] = f'attachment; filename="raport_rozliczen_{rok}-{miesiac:02d}.csv"'
+        return odp
+    return redirect('platnosci')
 
 def brak_dostepu(request, exception=None):
     """Strona 403 — brak uprawnień."""
