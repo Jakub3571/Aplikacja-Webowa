@@ -30,6 +30,8 @@
 						<th>1. lekcja</th>
 						<th>Lekcje razem</th>
 						<th>Dodano</th>
+      <th>Powód</th>
+      <th>Zakończono</th>
 						<th>Akcje</th>
 					</tr>
 				</thead>
@@ -42,6 +44,8 @@
 						<td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
 						<td>{{ uczen.liczba_lekcji }}</td>
 						<td>{{ uczen.dodano|date:"d.m.Y H:i" }}</td>
+      <td>{% if uczen.powod_archiwum %}{{ uczen.get_powod_archiwum_display }}{% if uczen.powod_archiwum_inne %} — {{ uczen.powod_archiwum_inne }}{% endif %}{% else %}—{% endif %}</td>
+      <td>{% if uczen.zakonczona_kiedy %}{{ uczen.zakonczona_kiedy|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
 						<td>
 							<a
 								class="przycisk-umowa umowa-tak"
@@ -65,7 +69,27 @@
 		{% endif %}
 	</section>
 
-	{% if czy_szef or czy_koordynator %}
+	<section class="karta">
+  <h2>Zestawienie — z jakiego powodu odeszli (razem: {{ zestawienie_razem }})</h2>
+  {% if zestawienie %}
+  <div class="tabela-wrapper">
+    <table class="tabela" id="tabela-zestawienie-powodow" data-szukanie="wylaczone">
+      <thead>
+        <tr><th>Powód</th><th>Razem</th><th>W tym miesiącu ({{ miesiac_nazwa }} {{ rok }})</th></tr>
+      </thead>
+      <tbody>
+        {% for z in zestawienie %}
+        <tr><td>{{ z.etykieta }}</td><td><strong>{{ z.razem }}</strong></td><td>{{ z.w_miesiacu }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="podtytul">Brak uczniów w archiwum z powodami.</p>
+  {% endif %}
+</section>
+
+{% if czy_szef or czy_koordynator %}
 	<section class="karta">
 		<h2>Korepetytorzy — archiwum ({{ korepetytorzy|length }})</h2>
 		<p class="podpowiedz">

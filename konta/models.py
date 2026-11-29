@@ -108,6 +108,16 @@ class Uczen(models.Model):
     zakonczona = models.BooleanField('współpraca zakończona (archiwum)', default=False)
     zawieszona = models.BooleanField('współpraca zawieszona (np. na wakacje)', default=False)
     zawieszono_kiedy = models.DateTimeField('zawieszono kiedy', null=True, blank=True)
+    POWODY_ARCHIWUM = (
+        ('cena', 'cena'),
+        ('korepetytor', 'nie pasował korepetytor'),
+        ('cel', 'cel osiągnięty (np. zdany egzamin)'),
+        ('brak_czasu', 'brak czasu'),
+        ('inne', 'inne'),
+    )
+    powod_archiwum = models.CharField('powód archiwizacji', max_length=30, choices=POWODY_ARCHIWUM, blank=True, default='')
+    powod_archiwum_inne = models.TextField('powód — dopisek (inne)', blank=True, default='')
+    zakonczona_kiedy = models.DateTimeField('zakończono kiedy', null=True, blank=True)
     dodano = models.DateTimeField('data dodania', auto_now_add=True)
 
     class Meta:

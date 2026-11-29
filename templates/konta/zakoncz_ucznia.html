@@ -14,6 +14,16 @@
   </p>
   <form method="post">
     {% csrf_token %}
+    <label for="id_powod">Powód zakończenia współpracy <span class="gwiazdka">*</span></label>
+    <select name="powod_archiwum" id="id_powod" required>
+      <option value="">— wybierz powód —</option>
+      {% for kod, etykieta in powody %}
+      <option value="{{ kod }}">{{ etykieta }}</option>
+      {% endfor %}
+    </select>
+    <label for="id_inne">Dopisek (opcjonalnie — np. szczegóły przy „inne”)</label>
+    <textarea name="powod_archiwum_inne" id="id_inne" rows="2" placeholder="np. rodzic zrezygnował z powodu ceny od stycznia..."></textarea>
+    <p class="podpowiedz">Powód widać potem w Archiwum przy uczniu i w zestawieniu „z jakiego powodu odeszli”.</p>
     <button type="submit" class="przycisk-usun">Tak, zakończ współpracę</button>
     <a href="{% url 'lekcje' %}" class="powrot">← Anuluj</a>
   </form>

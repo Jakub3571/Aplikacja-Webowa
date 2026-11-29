@@ -1147,6 +1147,23 @@ def archiwum_uczniow(request):
         liczba_lekcji[lekcja.uczen_id] = liczba_lekcji.get(lekcja.uczen_id, 0) + 1
     for u in uczniowie_lista:
         u.liczba_lekcji = liczba_lekcji.get(u.id, 0)
+    # zestawienie powodów archiwizacji (4f) — liczone na WSZYSTKICH uczniach z archiwum
+    dzis = timezone.localdate()
+    zestawienie = []
+    for kod, etykieta in Uczen.POWODY_ARCHIWUM:
+        qs = Uczen.objects.filter(zakonczona=True, powod_archiwum=kod)
+        razem = qs.count()
+        if razem:
+            w_miesiacu = qs.filter(
+                zakonczona_kiedy__year=dzis.year, zakonczona_kiedy__month=dzis.month,
+            ).count()
+            zestawienie.append({'kod': kod, 'etykieta': etykieta, 'razem': razem, 'w_miesiacu': w_miesiacu})
+    starych = Uczen.objects.filter(zakonczona=True).exclude(
+        powod_archiwum__in=[k for k, _ in Uczen.POWODY_ARCHIWUM],
+    ).count()
+    if starych:
+        zestawienie.append({'kod': '', 'etykieta': 'bez powodu (stare archiwum)', 'razem': starych, 'w_miesiacu': 0})
+    zestawienie_razem = sum(z['razem'] for z in zestawienie)
 
     """Zakładka archiwum: uczniowie ze zakończoną współpracą, zakończeni korepetytorzy
     i wyłączone konta pracowników — wszystko z możliwością przywrócenia. Aktywni się nie pokazują."""
@@ -1171,6 +1188,10 @@ def archiwum_uczniow(request):
         'fraza': (request.GET.get('szukaj') or '').strip(),
         'czy_szef': czy_szef(request.user),
         'czy_koordynator': czy_koordynator(request.user),
+        'zestawienie': zestawienie,
+        'zestawienie_razem': zestawienie_razem,
+        'miesiac_nazwa': MIESIACE[dzis.month - 1],
+        'rok': dzis.year,
     })
 
 
@@ -1182,14 +1203,24 @@ def zakoncz_ucznia(request, uczen_id):
     if not czy_szef(request.user):
         raise PermissionDenied
     if request.method == 'POST':
+        powod = request.POST.get('powod_archiwum', '').strip()
+        if powod not in dict(Uczen.POWODY_ARCHIWUM):
+            powod = 'inne'  # zgodność wsteczna: brak powodu = „inne”
+        inne = request.POST.get('powod_archiwum_inne', '').strip()
         zwolnij_blokady_ucznia(uczen)
         uczen.zakonczona = True
-        uczen.save(update_fields=['zakonczona'])
-        zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zakończono współpracę, trafił do archiwum.', uczen)
+        uczen.powod_archiwum = powod
+        uczen.powod_archiwum_inne = inne
+        uczen.zakonczona_kiedy = timezone.now()
+        uczen.save(update_fields=['zakonczona', 'powod_archiwum', 'powod_archiwum_inne', 'zakonczona_kiedy'])
+        etykieta = dict(Uczen.POWODY_ARCHIWUM).get(powod, powod)
+        opis = (f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zakończono współpracę '
+                f'(powód: {etykieta}' + (f' — {inne}' if inne else '') + '), trafił do archiwum.')
+        zaloguj_zmiane(request.user, 'zakonczono_wspolprace', opis, uczen)
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
-        messages.success(request, f'Współpraca z uczniem {imie} zakończona — trafił do archiwum. Godziny u korepetytora zwolnione.')
+        messages.success(request, f'Współpraca z uczniem {imie} zakończona (powód: {etykieta}) — trafił do archiwum. Godziny u korepetytora zwolnione.')
         return redirect('lekcje')
-    return render(request, 'konta/zakoncz_ucznia.html', {'uczen': uczen})
+    return render(request, 'konta/zakoncz_ucznia.html', {'uczen': uczen, 'powody': Uczen.POWODY_ARCHIWUM})
 
 
 @login_required
@@ -1199,7 +1230,10 @@ def przywroc_ucznia(request, uczen_id):
     if not czy_szef(request.user) and uczen.umowil_id != request.user.id:
         raise PermissionDenied
     uczen.zakonczona = False
-    uczen.save(update_fields=['zakonczona'])
+    uczen.powod_archiwum = ''
+    uczen.powod_archiwum_inne = ''
+    uczen.zakonczona_kiedy = None
+    uczen.save(update_fields=['zakonczona', 'powod_archiwum', 'powod_archiwum_inne', 'zakonczona_kiedy'])
     zaloguj_zmiane(request.user, 'przywrocono_ucznia', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — przywrócono z archiwum.', uczen)
     imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
     # czyscimy znaczniki "przypomnienie wyslane" z czasow archiwum — inaczej
