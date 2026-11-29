@@ -19,6 +19,7 @@ from .models import (
     PrzedmiotUcznia,
     Uczen,
     UstawieniaPlatnosci,
+    UstawieniaProwizji,
 )
 
 WYBIERZ_PRZEDMIOT = [('', '— wybierz przedmiot —')] + list(PRZEDMIOTY)
@@ -249,6 +250,22 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
         if termin is not None and not 1 <= termin <= 31:
             self.add_error('termin_dzien', 'Termin to dzień miesiąca od 1 do 31.')
         return dane
+
+
+class FormularzUstawienProwizji(forms.ModelForm):
+    """Stawki prowizji setterów (etap 4d) — edytuje tylko szef w zakładce Ustawienia."""
+
+    class Meta:
+        model = UstawieniaProwizji
+        fields = ['prowizja_pierwsza_lekcja', 'prowizja_fanpage']
+        labels = {
+            'prowizja_pierwsza_lekcja': 'za ucznia z odbytą 1. lekcją (zł)',
+            'prowizja_fanpage': 'za ucznia przerzuconego na fanpage (zł)',
+        }
+        help_texts = {
+            'prowizja_pierwsza_lekcja': 'uczeń liczy się do miesiąca, w którym miał odbytą 1. lekcję (z feedbackiem)',
+            'prowizja_fanpage': 'dodatkowo za ucznia przerzuconego na fanpage (checkbox tylko dla szefa)',
+        }
 
 
 class FormularzUzytkownika(forms.ModelForm):

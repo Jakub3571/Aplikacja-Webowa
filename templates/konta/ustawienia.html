@@ -1,0 +1,22 @@
+{% extends 'konta/panel.html' %}
+{% block tytul %}Ustawienia — Panel pracowniczy{% endblock %}
+{% block panel %}
+<div class="platnosci-uklad">
+  <section class="karta">
+    <h2>Ustawienia — stawki prowizji (tylko szef)</h2>
+    <p class="podpowiedz">
+      Prowizja osoby umawiającej (settera) za miesiąc: za każdego ucznia z <strong>odbytą 1. lekcją</strong>
+      w tym miesiącu (z feedbackiem korepetytora) + dodatkowo za każdego ucznia <strong>przerzuconego na fanpage</strong>
+      (checkbox fanpage może zaznaczyć tylko szef — na karcie ucznia). Uczeń liczy się do miesiąca,
+      w którym miał odbytą 1. lekcję.
+    </p>
+    <form method="post" class="formularz" style="max-width: 34rem;">
+      {% csrf_token %}
+      <input type="hidden" name="zapisz_prowizje" value="1" />
+      {{ form.as_p }}
+      <button type="submit">Zapisz</button>
+    </form>
+    <p class="podpowiedz">Ostatnia zmiana: {{ ust.zmieniono_kiedy|date:"d.m.Y H:i" }}</p>
+  </section>
+</div>
+{% endblock %}

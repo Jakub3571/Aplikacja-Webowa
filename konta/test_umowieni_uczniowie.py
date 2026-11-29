@@ -175,10 +175,18 @@ class PanelSetteraTests(TestCase):
         r = self.client.get(_url_miesiac(lekcja.data))
         self.assertContains(r, 'wiersz-czerwony')
         ocena = OcenaLekcji.objects.get(lekcja=lekcja)
-        for pole in ('wrazenia_zebrane', 'oplacona', 'kolejna_umowiona', 'na_fanpage'):
+        for pole in ('wrazenia_zebrane', 'oplacona', 'kolejna_umowiona'):
             self.client.post('/lekcje/', {'akcja': 'checkbox', 'ocena_id': ocena.id, 'pole': pole, 'wartosc': '1'})
+        # fanpage może zaznaczyć TYLKO szef (etap 4d) — setter dostaje 403
+        r = self.client.post('/lekcje/', {'akcja': 'checkbox', 'ocena_id': ocena.id, 'pole': 'na_fanpage', 'wartosc': '1'})
+        self.assertEqual(r.status_code, 403)
+        self.client.force_login(self.admin)
+        self.client.post('/lekcje/', {'akcja': 'checkbox', 'ocena_id': ocena.id, 'pole': 'na_fanpage', 'wartosc': '1'})
         r = self.client.get(_url_miesiac(lekcja.data))
         self.assertNotContains(r, 'wiersz-czerwony')
+        # fanpage synchronizuje się też na karcie ucznia (do prowizji settera)
+        self.uczen.refresh_from_db()
+        self.assertTrue(self.uczen.na_fanpage)
 
     def test_bez_uprawnien_do_cudzego_ucznia(self):
         self.client.force_login(self.setter)

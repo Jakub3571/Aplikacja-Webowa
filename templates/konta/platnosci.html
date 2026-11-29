@@ -193,6 +193,22 @@
 <div class="platnosci-uklad">
     <section class="karta">
         <h2>Rozliczenia</h2>
+        <div class="tydzien-nawigacja" style="margin-bottom:.5rem;">
+            <a class="strzalka" href="?rok={{ roz_poprz.0 }}&miesiac={{ roz_poprz.1 }}" title="Poprzedni miesiąc">&larr;</a>
+            <strong>{{ roz_miesiac_nazwa }} {{ roz_rok }}</strong>
+            <a class="strzalka" href="?rok={{ roz_nast.0 }}&miesiac={{ roz_nast.1 }}" title="Następny miesiąc">&rarr;</a>
+        </div>
+        <p style="margin-bottom:.5rem;">
+            <a class="przycisk-maly" href="{% url 'raport_rozliczen' %}?rok={{ roz_rok }}&miesiac={{ roz_miesiac }}&pobierz=1">⇩ Pobierz raport za {{ roz_miesiac_nazwa }} {{ roz_rok }} (CSV)</a>
+        </p>
+        <form method="post" action="{% url 'raport_rozliczen' %}" style="display:flex; gap:.5rem; align-items:end; flex-wrap:wrap; margin-bottom:1rem;">
+            {% csrf_token %}
+            <input type="hidden" name="rok" value="{{ roz_rok }}" />
+            <input type="hidden" name="miesiac" value="{{ roz_miesiac }}" />
+            <label>E-mail księgowej <input type="email" name="email_ksiegowej" required size="24" placeholder="ksiegowa@firma.pl" /></label>
+            <button type="submit" name="wyslij" value="1" class="przycisk-maly">Wyślij raport za ten miesiąc e-mailem</button>
+        </form>
+        <p class="podpowiedz" style="margin-bottom:1rem;">Do wypłaty liczą się tylko lekcje <strong>z feedbackiem korepetytora</strong> (odbyte, nieodwołane), w wybranym miesiącu, u opłaconych uczniów.</p>
         <div class="pole-szukania" style="margin-bottom: 1rem">
             <input
                 type="text"
@@ -224,7 +240,7 @@
                         <td>{{ pozycja.liczba_zaplaconych }}</td>
                         <td>{{ pozycja.liczba_odbytych }}</td>
                         <td>
-                            {% for p in pozycja.nauczyciel.przedmioty.all %}{{ p.przedmiot }}:
+                            {% for p in pozycja.nauczyciel.przedmioty.all %}{{ p.przedmiot }} ({{ p.poziom }}):
                             {{ p.stawka }} zł{% if not forloop.last %}, {% endif %}{% empty %}{{ pozycja.nauczyciel.stawka }} zł{% endfor %}
                         </td>
                         <td><strong>{{ pozycja.kwota }} zł</strong></td>
@@ -244,8 +260,10 @@
     <section class="karta">
         <h2>Rozliczenia pracowników (osób umawiających)</h2>
         <p class="podpowiedz">
-            Licznik odbytych lekcji uczniów, których dany pracownik wpisał —
-            zliczane tylko lekcje, które się odbyły (odwołane i przyszłe nie są naliczane).
+            Licznik odbytych lekcji (z feedbackiem) uczniów, których dany pracownik wpisał, w wybranym miesiącu.
+            Prowizja za miesiąc: <strong>{{ stawki_prowizji.prowizja_pierwsza_lekcja }} zł</strong> za każdego ucznia
+            z odbytą 1. lekcją w tym miesiącu + <strong>{{ stawki_prowizji.prowizja_fanpage }} zł</strong> za każdego
+            przerzuconego na fanpage (stawki zmienia szef w zakładce „Ustawienia").
         </p>
         {% if rozliczenia_pracownikow %}
         <div class="tabela-wrapper">
@@ -256,6 +274,9 @@
                         <th>Uczniowie</th>
                         <th>Zapłacone zajęcia</th>
                         <th>Odbytych lekcji</th>
+                        <th>Nowi z 1. lekcją</th>
+                        <th>Fanpage</th>
+                        <th>Prowizja</th>
                         <th>Nauczyciele jego uczniów</th>
                     </tr>
                 </thead>
@@ -266,6 +287,9 @@
                         <td>{{ pozycja.liczba_uczniow }}</td>
                         <td>{{ pozycja.liczba_zaplaconych }}</td>
                         <td>{{ pozycja.liczba_odbytych }}</td>
+                        <td>{{ pozycja.nowi_lekcja }}</td>
+                        <td>{{ pozycja.nowi_fanpage }}</td>
+                        <td><strong>{{ pozycja.prowizja }} zł</strong> <span class="podpowiedz">({{ pozycja.prowizja_txt }})</span></td>
                         <td>
                             {% for n in pozycja.nauczyciele %}{{ n }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}
                         </td>

@@ -101,6 +101,7 @@ class Uczen(models.Model):
     )
     link_meet = models.CharField('stały link Google Meet', max_length=200, blank=True)
     zaplacone = models.BooleanField('zapłacone', default=False)
+    na_fanpage = models.BooleanField('przerzucony na fanpage (tylko szef może zaznaczyć)', default=False)
     # ustawiane, gdy uczeń trafia do wysłanego/pobranego raportu płatności —
     # wtedy znika z kafelka „Zapłacone”, NIE wraca do nieopłaconych, tylko do historii
     rozliczono_kiedy = models.DateTimeField('rozliczono w raporcie', null=True, blank=True)
@@ -348,7 +349,12 @@ class HistoriaZmian(models.Model):
         ('wznowiono', 'wznowienie współpracy'),
         ('zmiana_platnosci', 'zmiana ustawień płatności'),
         ('import_bankowy', 'import wpłat z banku'),
+        ('przypisano_wplate', 'przypisanie wpłaty do ucznia'),
+        ('podzielono_wplate', 'podział wpłaty między uczniów'),
         ('zgloszenie', 'nowe zgłoszenie'),
+        ('zmiana_fanpage', 'zmiana statusu fanpage'),
+        ('zmiana_ustawien', 'zmiana ustawień (stawki prowizji)'),
+        ('wyslano_raport_rozliczen', 'wysłanie raportu rozliczeń'),
     )
 
     kto = models.ForeignKey(
@@ -477,6 +483,26 @@ class Nadawca(models.Model):
 
     def __str__(self):
         return f'{self.nazwa} → {self.uczen}'
+
+
+class UstawieniaProwizji(models.Model):
+    """Stawki prowizji dla osób umawiających (setterów) — edytowalne tylko przez szefa
+    w zakładce Ustawienia."""
+
+    prowizja_pierwsza_lekcja = models.DecimalField(
+        'za ucznia z odbytą 1. lekcją (zł)', max_digits=6, decimal_places=2, default=50,
+    )
+    prowizja_fanpage = models.DecimalField(
+        'za ucznia przerzuconego na fanpage (zł)', max_digits=6, decimal_places=2, default=10,
+    )
+    zmieniono_kiedy = models.DateTimeField('zmieniono kiedy', auto_now=True)
+
+    class Meta:
+        verbose_name = 'ustawienia prowizji'
+        verbose_name_plural = 'ustawienia prowizji'
+
+    def __str__(self):
+        return f'1. lekcja: {self.prowizja_pierwsza_lekcja} zł, fanpage: {self.prowizja_fanpage} zł'
 
 
 class Lekcja(models.Model):

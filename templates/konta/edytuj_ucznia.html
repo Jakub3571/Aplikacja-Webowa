@@ -6,6 +6,16 @@
 <div class="edytuj-uklad">
 <section class="karta">
   <h2>✏️ Edytuj ucznia: {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</h2>
+  {% if request.user.is_superuser %}
+  <form method="post" style="margin-bottom:1rem;">
+    {% csrf_token %}
+    <input type="hidden" name="przelacz_fanpage" value="1" />
+    <button type="submit" class="przycisk-maly">
+      {% if uczen.na_fanpage %}✅ przerzucony na fanpage — kliknij, aby odznaczyć{% else %}Przerzuć na fanpage{% endif %}
+    </button>
+    <span class="podpowiedz">tylko szef; daje prowizję setterowi (stawka w Ustawieniach)</span>
+  </form>
+  {% endif %}
   {% if form.errors %}
   <div class="komunikat error">
     Popraw błędy w formularzu:

@@ -35,6 +35,7 @@
     <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
     <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
     <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
+    {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
    
     {% else %}
@@ -47,6 +48,7 @@
     <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
     <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
     <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
+    {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
    
     {% endif %}
     {% endif %}
