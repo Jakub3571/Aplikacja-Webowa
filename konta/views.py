@@ -3553,6 +3553,64 @@ def api_contact(request):
     if ok:
         return _JsonResponse({'ok': True})
     return _JsonResponse({'ok': False, 'error': 'Nie udało się wysłać zgłoszenia.'}, status=500)
+
+
+@_csrf_exempt
+def api_opinia(request):
+    """Formularz opinii ze strony publicznej (strona POSTuje JSON na /api/opinia).
+    Wysyła maila na biuro (EMAILE_POWIADOMIEN = biuro.nowoczesne.korepetycje@gmail.com).
+    Antyspam jak w api_contact: limit 10 KB body, rate-limit 5 opinii/godz. na IP,
+    honeypot (pole „website”). Boty dostają udawany sukces {'ok': true}."""
+    if request.method != 'POST':
+        return _JsonResponse({'ok': False, 'error': 'Tylko POST.'}, status=405)
+    if int(request.headers.get('Content-Length') or 0) > 10_240:
+        return _JsonResponse({'ok': False, 'error': 'Za duże zapytanie.'}, status=413)
+    try:
+        dane = _json.loads(request.body.decode('utf-8') or '{}')
+        if not isinstance(dane, dict):
+            dane = {}
+    except ValueError:
+        dane = request.POST.dict()
+
+    # honeypot: wypełnione „website” = bot -> udajemy sukces, nic nie wysyłamy
+    if dane.get('website'):
+        return _JsonResponse({'ok': True})
+    # rate-limit per IP: max 5 opinii na godzinę
+    klucz = f'api_opinia:{_ip_z_zadania(request)}'
+    if not cache.add(klucz, 1, timeout=3600):
+        try:
+            cache.incr(klucz)
+        except ValueError:
+            cache.set(klucz, 1, timeout=3600)
+    if (cache.get(klucz) or 0) > 5:
+        return _JsonResponse({'ok': True})  # udajemy sukces, żeby bot nie wiedział
+
+    def _pole(nazwa, maks):
+        return str(dane.get(nazwa, '') or '')[:maks].strip()
+
+    autor = _pole('name', 100)
+    tekst = re.sub(r'\s+', ' ', str(dane.get('text', '') or '')[:1000]).strip()
+    strona = _pole('page', 200)
+    if len(autor) < 2:
+        return _JsonResponse({'ok': False, 'error': 'Podaj imię.'}, status=400)
+    if len(tekst) < 10:
+        return _JsonResponse({'ok': False, 'error': 'Opinia jest za krótka (min. 10 znaków).'}, status=400)
+    tresc = (
+        f"Autor: {autor}\n"
+        f"Strona: {strona or '/'}\n"
+        f"Opinia:\n{tekst}\n"
+    )
+    odbiorcy = list(getattr(settings, 'EMAILE_POWIADOMIEN', []))
+    if not odbiorcy:
+        return _JsonResponse({'ok': False, 'error': 'Brak skonfigurowanych odbiorców.'}, status=500)
+    try:
+        send_mail('Nowa opinia ze strony www', tresc, None, odbiorcy)
+    except Exception as e:
+        zapisz_blad_maila('api_opinia', e)
+        return _JsonResponse({'ok': False, 'error': 'Nie udało się wysłać — spróbuj później.'}, status=500)
+    return _JsonResponse({'ok': True})
+
+
 STRONY_CMS = [
     ('home', 'Strona główna'), ('cennik', 'Cennik'), ('o-nas', 'O nas'), ('kontakt', 'Kontakt'),
     ('jak-uczymy', 'Jak uczymy'), ('zajecia', 'Zajęcia'), ('start', 'Start'),

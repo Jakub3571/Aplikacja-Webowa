@@ -74,6 +74,8 @@ urlpatterns = [
     path('api/contact/', views.api_contact, name='api_contact'),
     path('api/content', views.api_content, name='api_content_ns'),
     path('api/content/', views.api_content, name='api_content'),
+    path('api/opinia', views.api_opinia, name='api_opinia_ns'),
+    path('api/opinia/', views.api_opinia, name='api_opinia'),
     path('cms-strony/', views.cms_strony, name='cms_strony'),
 ]
 
