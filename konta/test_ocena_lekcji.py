@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Etap 1: formularz korepetytora po lekcji (OcenaLekcji) + etapy ucznia u settera."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.test import TestCase
 from django.utils import timezone
@@ -129,6 +129,13 @@ class FormularzPoLekcjiTests(Etap1SetUp):
 
     def test_moj_tydzien_pokazuje_link_do_formularza(self):
         self.client.force_login(self.konto_jan)
+        # lekcja w bieżącym tygodniu (poniedziałek) — test odporny na zmianę dnia i miesiąca
+        dzis = timezone.localdate()
+        poniedzialek = dzis - timedelta(days=dzis.weekday())
+        self.lekcja.data = timezone.make_aware(
+            datetime(poniedzialek.year, poniedzialek.month, poniedzialek.day, 12, 0)
+        )
+        self.lekcja.save()
         r = self.client.get('/moj-tydzien/')
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, f'/lekcja/{self.lekcja.id}/ocena/')

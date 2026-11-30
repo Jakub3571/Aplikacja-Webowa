@@ -73,7 +73,9 @@ class PrzeplywLogowaniaTests(TestCase):
     def test_udane_logowanie_pracownik(self):
         r = self.client.post('/', {'username': 'j.kowalski', 'password': 'Sup3rHaslo!'}, follow=True)
         self.assertTrue(r.context['user'].is_authenticated)
-        self.assertRedirects(r, '/uczniowie/')
+        # etap 4g: pracownik ląduje na /pulpit/ i dostaje instrukcję krok po kroku (bez redirectu do /uczniowie/)
+        self.assertRedirects(r, '/pulpit/')
+        self.assertContains(r, 'Instrukcja')
     def test_udane_logowanie_z_next_wraca_do_next(self):
         r = self.client.post('/?next=/cms/', {'username': 'j.kowalski', 'password': 'Sup3rHaslo!'})
         self.assertEqual(r.status_code, 302)
@@ -136,8 +138,10 @@ class ZakladkiTests(TestCase):
         # lekcje: pracownik widzi swoich uczniow (nowa zasada)
         r = self.client.get('/lekcje/')
         self.assertEqual(r.status_code, 200)
+        # etap 4g: /pulpit/ nie blokuje pracownika — pokazuje mu instrukcję (200)
         r = self.client.get('/pulpit/')
-        self.assertRedirects(r, '/uczniowie/')
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Instrukcja')
 
 class DodawanieUczniaTests(TestCaseZamrozonaData):
     def setUp(self):

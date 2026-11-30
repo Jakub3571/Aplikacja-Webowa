@@ -222,6 +222,11 @@ body {
 
 .platnosci-uklad .karta { margin-top: 0; max-width: none; width: 100%; }
 
+/* etap 4h: Start — karty jedna pod drugą, każda na pełnej szerokości (jak zakładki) */
+.pulpit-uklad { display: flex; flex-direction: column; gap: 1rem; }
+
+.pulpit-uklad .karta { margin-top: 0; max-width: none; width: 100%; }
+
 .przycisk-umowa {
   display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height:
   1.75rem; border-radius: 6px; font-size: 0.85rem; text-decoration: none; cursor: pointer;

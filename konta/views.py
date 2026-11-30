@@ -597,13 +597,55 @@ def wyloguj(request):
 
 @login_required
 def pulpit(request):
-    """Strona startowa: szef i koordynator widza pulpit, pracownik od razu formularz ucznia."""
-    if not czy_szef(request.user) and not czy_koordynator(request.user):
-        if getattr(request.user, 'nauczyciel_id', None):
-            # nauczyciel: od razu swój tydzień w stylu Calendly (godziny dodaje plusikiem)
-            return redirect('moj_tydzien')
-        return redirect('uczniowie')
-    return render(request, 'konta/pulpit.html')
+    """Strona startowa (etap 4g): szef/koordynator widzą listę „Na dziś”,
+    pozostali (setter, korepetytor) — instrukcję korzystania z panelu krok po kroku."""
+    if czy_szef(request.user) or czy_koordynator(request.user):
+        teraz = timezone.now()
+        dzis = timezone.localdate()
+        # przeterminowane płatności (saldo dodatnie = uczeń winien, po terminie)
+        przeterminowane_lista = przeterminowane(dzis)
+        # aktywne zgłoszenia
+        aktywne_zgloszenia = list(
+            Zgloszenie.objects.filter(zrealizowane=False).select_related('autor').order_by('-utworzone')
+        )
+        # lekcje bez feedbacku (termin minął, brak oceny albo brak odpowiedzi „odbyła się”)
+        lekcje_bez_feedbacku = list(
+            Lekcja.objects.filter(odwolana=False, data__lt=teraz)
+            .filter(Q(ocena__isnull=True) | Q(ocena__odbyla_sie__isnull=True))
+            .select_related('uczen')
+            .order_by('-data')[:50]
+        )
+        # uczniowie po odbytej lekcji (z feedbackiem) bez fanpage powyżej 48 h
+        bez_fanpage_48h = []
+        for u in Uczen.objects.filter(zakonczona=False, zawieszona=False):
+            pl = _odbyte_z_feedbackiem(Lekcja.objects.filter(uczen=u)).order_by('-data').first()
+            if pl and (teraz - pl.data) > timedelta(hours=48) and not u.na_fanpage:
+                bez_fanpage_48h.append({'uczen': u, 'lekcja': pl})
+        # braki danych (telefon / e-mail puste lub „-”)
+        braki_danych = []
+        for u in Uczen.objects.filter(zakonczona=False, zawieszona=False).order_by('nazwisko_rodzica', 'imie_ucznia'):
+            brak = []
+            if (u.telefon_glowny or '').strip() in ('', '-'):
+                brak.append('telefon')
+            if (u.email_glowny or '').strip() in ('', '-'):
+                brak.append('e-mail')
+            if brak:
+                braki_danych.append({'uczen': u, 'czego_brak': brak})
+        return render(request, 'konta/pulpit.html', {
+            'na_dzis': True,
+            'dzis': dzis,
+            'przeterminowane': przeterminowane_lista,
+            'aktywne_zgloszenia': aktywne_zgloszenia,
+            'lekcje_bez_feedbacku': lekcje_bez_feedbacku,
+            'bez_fanpage_48h': bez_fanpage_48h,
+            'braki_danych': braki_danych,
+            'rok': teraz.year,
+            'miesiac': teraz.month,
+        })
+    return render(request, 'konta/pulpit.html', {
+        'na_dzis': False,
+        'jest_nauczycielem': getattr(request.user, 'nauczyciel_id', None) is not None,
+    })
 
 
 def dostepnosci_tygodnia(dni):

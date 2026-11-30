@@ -3,10 +3,102 @@
 {% block tytul %}Start — Panel pracowniczy{% endblock %}
 
 {% block panel %}
+<div class="pulpit-uklad">
+{% if na_dzis %}
+<section class="karta">
+  <h2>📋 Na dziś ({{ dzis|date:"d.m.Y" }})</h2>
+  <p class="podpowiedz">Witaj, {{ user.get_full_name|default:user.username }} — oto co wymaga uwagi:</p>
+</section>
+
+<section class="karta">
+  <h3>💰 Przeterminowane płatności ({{ przeterminowane|length }})</h3>
+  {% if przeterminowane %}
+  <ul style="margin:0; padding-left:1.2rem;">
+    {% for w in przeterminowane %}
+    <li><a href="{% url 'platnosci_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a> — winien <strong>{{ w.kwota }} zł</strong></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="podpowiedz">Brak przeterminowanych płatności.</p>{% endif %}
+  <p><a class="przycisk-maly" href="{% url 'platnosci' %}">➡ Płatności</a></p>
+</section>
+
+<section class="karta">
+  <h3>✉ Aktywne zgłoszenia ({{ aktywne_zgloszenia|length }})</h3>
+  {% if aktywne_zgloszenia %}
+  <ul style="margin:0; padding-left:1.2rem;">
+    {% for z in aktywne_zgloszenia %}
+    <li><strong>[{{ z.kategoria }}]</strong> {{ z.tresc|truncatechars:80 }} <span class="podpowiedz">— {{ z.autor.get_full_name|default:z.autor.username }}, {{ z.utworzone|date:"d.m H:i" }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="podpowiedz">Brak aktywnych zgłoszeń.</p>{% endif %}
+  <p><a class="przycisk-maly" href="{% url 'zgloszenia' %}">➡ Zgłoszenia</a></p>
+</section>
+
+<section class="karta">
+  <h3>📝 Lekcje bez feedbacku ({{ lekcje_bez_feedbacku|length }})</h3>
+  {% if lekcje_bez_feedbacku %}
+  <ul style="margin:0; padding-left:1.2rem;">
+    {% for l in lekcje_bez_feedbacku %}
+    <li>{{ l.uczen.imie_ucznia }} {{ l.uczen.nazwisko_rodzica }} — {{ l.data|date:"d.m.Y H:i" }} ({{ l.uczen.korepetytor }})</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="podpowiedz">Wszystkie lekcje mają feedback.</p>{% endif %}
+  <p><a class="przycisk-maly" href="{% url 'lekcje' %}?rok={{ rok }}&miesiac={{ miesiac }}">➡ Umówieni (lekcje)</a></p>
+</section>
+
+<section class="karta">
+  <h3>📣 Uczniowie po lekcji bez fanpage > 48 h ({{ bez_fanpage_48h|length }})</h3>
+  {% if bez_fanpage_48h %}
+  <ul style="margin:0; padding-left:1.2rem;">
+    {% for w in bez_fanpage_48h %}
+    <li><a href="{% url 'edytuj_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a> — ostatnia lekcja {{ w.lekcja.data|date:"d.m.Y" }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="podpowiedz">Brak takich uczniów.</p>{% endif %}
+</section>
+
+<section class="karta">
+  <h3>⚠️ Braki danych ({{ braki_danych|length }})</h3>
+  {% if braki_danych %}
+  <ul style="margin:0; padding-left:1.2rem;">
+    {% for b in braki_danych %}
+    <li><a href="{% url 'edytuj_ucznia' b.uczen.id %}">{{ b.uczen.imie_ucznia }} {{ b.uczen.nazwisko_rodzica }}</a> — brak: {{ b.czego_brak|join:", " }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="podpowiedz">Komplet danych.</p>{% endif %}
+  <p><a class="przycisk-maly" href="{% url 'baza_uczniow' %}">➡ Baza uczniów</a></p>
+</section>
+{% else %}
 <section class="karta">
   <h2>Witaj, {{ user.get_full_name|default:user.username }}!</h2>
   <p>Jesteś zalogowany jako <strong>{{ user.username }}</strong>.</p>
-  {% if user.stanowisko %}<p>Stanowisko: {{ user.stanowisko }}</p>{% endif %}
-  {% if user.telefon %}<p>Telefon: {{ user.telefon }}</p>{% endif %}
 </section>
+
+<section class="karta">
+  <h2>📖 Instrukcja korzystania z panelu — krok po kroku</h2>
+  {% if jest_nauczycielem %}
+  <h3>Jesteś korepetytorem:</h3>
+  <ol style="line-height:1.7;">
+    <li><strong>Mój tydzień</strong> — plusikiem („+”) dodajesz godziny, w których możesz uczyć (zakładka dostępności).</li>
+    <li><strong>Umówieni</strong> — Twoi uczniowie w sekcjach: Nowi → Do potwierdzenia → Odbyła się / Nie odbyła się.</li>
+    <li>Po każdej lekcji <strong>wypełniasz formularz</strong> (klik w lekcję): czy się odbyła, powód nieodbycia, uwagi dla rodzica.</li>
+    <li><strong>Kalendarz</strong> — zbiorczy widok zajęć wszystkich korepetytorów.</li>
+    <li>Chcesz odwołać/przesunąć zajęcia? Wyślij <strong>zgłoszenie</strong> (przycisk ✉ w prawym dolnym rogu, kategoria „zajęcia”) — szef zatwierdzi i wejdzie do kalendarzy.</li>
+  </ol>
+  <p><a class="przycisk-maly" href="{% url 'moj_tydzien' %}">➡ Mój tydzień</a></p>
+  {% else %}
+  <h3>Jesteś osobą umawiającą (setterem):</h3>
+  <ol style="line-height:1.7;">
+    <li><strong>Uczniowie → „Dodaj ucznia”</strong>: krok 1 — data 1. lekcji, krok 2 — przedmiot, krok 3 — poziom, krok 4 — wolna godzina (pokazują się tylko godziny, w których korepetytorzy mają wolne), krok 5 — korepetytor.</li>
+    <li>Nowy uczeń ląduje w <strong>Umówieni → „Nowi”</strong>. Po lekcji korepetytor wypełnia feedback, a Ty odhaczasz checkboxy: zebrane wrażenia / opłacona / kolejna umówiona.</li>
+    <li><strong>Płatności</strong> przy uczniu: wybierasz rodzaj (po lekcji / miesięczna / …), kwotę za okres i termin; na bieżąco saldo, lista „Przeterminowane”, import wpłat z CSV banku, „Dodatkowa lekcja”, „Zawieś współpracę”.</li>
+    <li><strong>Fanpage</strong> zaznacza tylko szef (przycisk na karcie ucznia) — od tego liczy się prowizja.</li>
+    <li>Rozliczenia miesięczne korepetytorów i Twoje prowizje są w zakładce <strong>Płatności</strong> (sekcja Rozliczenia, raport CSV do księgowej).</li>
+    <li>Problemy lub pomysły? Przycisk <strong>✉ „Zażalenia / pomysły”</strong> (prawy dolny róg) — trafiają do szefa w zakładce „Zgłoszenia”.</li>
+  </ol>
+  <p><a class="przycisk-maly" href="{% url 'uczniowie' %}">➡ Dodaj ucznia</a></p>
+  {% endif %}
+</section>
+{% endif %}
+</div>
 {% endblock %}
