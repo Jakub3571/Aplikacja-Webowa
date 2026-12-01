@@ -559,11 +559,12 @@ def wyslij_discord_pierwsza_lekcja(request, uczen):
     """POST na DISCORD_WEBHOOK_URL: info o nowym uczniu i 1. lekcji ze wzmianką <@discord_id>
     korepetytora (jeśli podał ID na swoim koncie w „Mój tydzień")."""
     import os as _os
-    webhook = _os.environ.get('DISCORD_WEBHOOK_URL', '')
-    if not webhook:
-        return
     nauczyciel = nauczyciel_z_korepetytora(uczen.korepetytor)
     if not nauczyciel:
+        return
+    wlasny = (getattr(nauczyciel, 'discord_webhook_url', '') or '').strip()
+    webhook = wlasny or _os.environ.get('DISCORD_WEBHOOK_URL', '')
+    if not webhook:
         return
     discord_id = (getattr(nauczyciel, 'discord_id', '') or '').strip()
     wzmianka = f'<@{discord_id}> ' if discord_id else ''
@@ -1101,8 +1102,9 @@ def edytuj_ucznia(request, uczen_id):
         # obecny korepetytor musi zostać na liście, nawet jeśli nauczyciel jest już nieaktywny
         if uczen.korepetytor and uczen.korepetytor not in [w for w, _ in form.fields['korepetytor'].choices]:
             form.fields['korepetytor'].choices += [(uczen.korepetytor, uczen.korepetytor)]
-        if form.is_valid():
             stary_korepetytor = uczen.korepetytor
+        if form.is_valid():
+            
             zapisany = form.save(commit=False)
             zapisany.pierwsza_lekcja = form.cleaned_data.get('pierwsza_lekcja') or uczen.pierwsza_lekcja
             zmienione = ', '.join(form.changed_data) or 'brak zmian'
@@ -1122,8 +1124,11 @@ def edytuj_ucznia(request, uczen_id):
                     messages.info(
                         request,
                         f'Zmieniono korepetytora — zwolniono zablokowane godziny u {stary_korepetytor}. '
+                    
                         'Umów lekcje ponownie w kalendarzu ucznia, aby zablokować godziny u nowego korepetytora.',
                     )
+                if zapisany.pierwsza_lekcja:
+                    wyslij_discord_pierwsza_lekcja(request, zapisany)
             messages.success(request, f'Dane ucznia {uczen.imie_ucznia} zostały zaktualizowane.')
             return redirect('lekcje')
     else:
@@ -1373,7 +1378,22 @@ def edytuj_uzytkownika(request, user_id):
             wiersz.delete()
             messages.success(request, f'Usunięto przedmiot {opis}.')
         return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
-
+    if request.method == 'POST' and nauczyciel and 'zapisz_discord_webhook' in request.POST:
+        webhook = (request.POST.get('discord_webhook_url') or '').strip()
+        ok = webhook == ''
+        if webhook:
+            ok = webhook.startswith('https://discord.com/api/webhooks/')
+            ok = ok or webhook.startswith('https://discordapp.com/api/webhooks/')
+        if not ok:
+            msg = 'Adres webhooka wygląda niepoprawnie - skopiuj go z Discorda: '
+            msg += 'Edytuj kanał > Integracje > Webhooki > Kopiuj adres webhooka.'
+            messages.error(request, msg)
+            return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
+        nauczyciel.discord_webhook_url = webhook
+        nauczyciel.save(update_fields=['discord_webhook_url'])
+        zaloguj_zmiane(request.user, 'discord_webhook', 'zmiana webhooka Discorda')
+        messages.success(request, 'Webhook Discorda zapisany.')
+        return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
     if request.method == 'POST':
         stara_nazwa = ''
         if nauczyciel:
@@ -1425,6 +1445,9 @@ def edytuj_uzytkownika(request, user_id):
         'uzytkownik': uzytkownik,
         'przedmioty': PRZEDMIOTY,
         'poziomy_nauczyciela': POZIOMY_NAUCZYCIELA,
+                'discord_webhook_url': (
+            nauczyciel.discord_webhook_url or '' if nauczyciel else ''
+        ),
     })
 
 

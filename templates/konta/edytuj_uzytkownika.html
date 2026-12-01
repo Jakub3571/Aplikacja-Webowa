@@ -87,6 +87,20 @@
     <p class="podpowiedz">Jeśli ten przedmiot i poziom już istnieje — zapisanie tej samej pary aktualizuje tylko stawkę.</p>
   </form>
 </section>
+<section class="karta">
+  <h2>Discord korepetytora - webhook jego kanału</h2>
+  <p class="podpowiedz">Wklej tu webhook prywatnego kanału tego korepetytora.</p>
+  <p class="podpowiedz">Discord > Edytuj kanał > Integracje > Webhooki > Kopiuj adres webhooka.</p>
+  <p class="podpowiedz">Pole widzą tylko szef i koordynator; puste = kanał globalny.</p>
+  <form method="post" class="formularz">
+    {% csrf_token %}
+    <input type="hidden" name="zapisz_discord_webhook" value="1">
+    <label for="id_discord_webhook_url">Webhook kanału Discord</label>
+    <input type="url" name="discord_webhook_url" id="id_discord_webhook_url"
+           value="{{ discord_webhook_url }}">
+    <button type="submit">Zapisz webhook</button>
+  </form>
+</section>
 {% endif %}
 </div>
 {% endblock %}

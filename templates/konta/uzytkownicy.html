@@ -90,6 +90,10 @@ pracowniczy{% endblock %} {% block panel %}
                 <button type="button" id="dodaj-przedmiot-konto">
                     + Dodaj przedmiot
                 </button>
+                                <div style="margin-top: 1rem">
+                    <label for="id_discord_webhook_url">Webhook kanału Discord</label>
+                    {{ form.discord_webhook_url }}
+                </div>
             </div>
 
             <label for="{{ form.haslo1.id_for_label }}"

@@ -294,6 +294,16 @@ class FormularzUzytkownika(forms.ModelForm):
         help_text='Powtórz to samo hasło, żeby wykluczyć literówkę.',
     )
 
+    discord_webhook_url = forms.CharField(
+        label='webhook kanału Discord (tylko dla roli korepetytor)',
+        required=False,
+        max_length=500,
+        help_text='Opcjonalnie: webhook PRYWATNEGO kanału tego korepetytora '
+                  'na Discordzie (Discord: Edytuj kanał > Integracje > Webhooki). '
+                  'Na ten kanał będą lecieć powiadomienia o pierwszych lekcjach. '
+                  'Pole widzą tylko szef/koordynator - korepetytor nie ma dostępu.',
+    )
+
     def __init__(self, *args, bez_admina=False, **kwargs):
         super().__init__(*args, **kwargs)
         # koordynator nie widzi roli admina na liście
@@ -337,13 +347,24 @@ class FormularzUzytkownika(forms.ModelForm):
         haslo1 = dane.get('haslo1')
         haslo2 = dane.get('haslo2')
         if haslo1 and haslo2 and haslo1 != haslo2:
+            
             raise forms.ValidationError('Hasła nie są identyczne.')
         if haslo1:
             try:
                 validate_password(haslo1)
             except ValidationError as e:
                 raise forms.ValidationError(list(e.messages))
-
+        webhook = (dane.get('discord_webhook_url') or '').strip()
+        ok = webhook == ''
+        if webhook:
+            ok = webhook.startswith('https://discord.com/api/webhooks/')
+            ok = ok or webhook.startswith('https://discordapp.com/api/webhooks/')
+        if not ok:
+            raise forms.ValidationError(
+                'Adres webhooka Discorda wygląda niepoprawnie - skopiuj go z Discorda '
+                '(Edytuj kanał > Integracje > Webhooki > Kopiuj adres webhooka).'
+            )
+        dane['discord_webhook_url'] = webhook
         # e-mail: jeśli podano — zostaje; jeśli nie — automatyczny login@konta.local
         # (reset hasła i powiadomienia działają tylko z prawdziwym adresem)
         if not dane.get('email'):
@@ -398,6 +419,7 @@ class FormularzUzytkownika(forms.ModelForm):
                     imie=user.first_name or user.username,
                     nazwisko=user.last_name or user.username,
                     email=user.email,
+                    discord_webhook_url=self.cleaned_data.get('discord_webhook_url') or '',
                 )
                 user.nauczyciel = nauczyciel
                 user.save()

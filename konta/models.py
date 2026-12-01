@@ -201,6 +201,19 @@ class Nauczyciel(models.Model):
         blank=True,
         help_text='Twój osobisty link do spotkań — używany dla wszystkich Twoich uczniów.',
     )
+    discord_webhook_url = models.CharField(
+        'webhook prywatnego kanału Discord (tylko szef/koordynator)',
+        max_length=500,
+        blank=True,
+        default='',
+        help_text=(
+            'Webhook kanału Discord tego korepetytora '
+            '(Discord: Edytuj kanał > Integracje > Webhooki > Kopiuj adres webhooka). '
+            'Na ten kanał lecą powiadomienia o pierwszych lekcjach. '
+            'Pole edytowalne tylko przez szefa/koordynatora (Użytkownicy / admin). '
+            'Puste = powiadomienia idą na kanał globalny (zmienna DISCORD_WEBHOOK_URL).'
+        ),
+    )
     discord_id = models.CharField(
         'ID użytkownika Discord',
         max_length=32,

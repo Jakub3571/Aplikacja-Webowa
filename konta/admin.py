@@ -32,9 +32,12 @@ class DostepnoscInline(admin.TabularInline):
 class NauczycielAdmin(admin.ModelAdmin):
     """Ustawienia widoku nauczycieli w panelu admina."""
 
-    list_display = ('imie', 'nazwisko', 'email', 'aktywny')
+    list_display = ('imie', 'nazwisko', 'email', 'aktywny', 'ma_webhook')
     search_fields = ('imie', 'nazwisko', 'email')
     list_filter = ('aktywny',)
+    @admin.display(boolean=True, description='kanał Discord (webhook)')
+    def ma_webhook(self, obj):
+        return bool((obj.discord_webhook_url or '').strip())    
     inlines = [PrzedmiotNauczycielaInline, DostepnoscInline]
 
 
