@@ -340,40 +340,14 @@ def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
             if kolizja_lekcji_nauczyciela(nauczyciel, dzien, start, przerwa_min=przerwa, pomijaj_uczen_id=pomijaj_uczen_id):
                 continue
             wynik.append(start.strftime('%H:%M'))
-    return sorted(set(wynik))
-
-def _tekst_liczby_godzin(n):
-    """Polska odmiana liczby wolnych godzin: 'wolna 1 godzina', 'wolne 2 godziny',
-    'wolnych 5 godzin' (panel dostępności)."""
-    if n == 1:
-        return 'wolna 1 godzina'
-    if n % 10 in (2, 3, 4) and not 12 <= n % 100 <= 14:
-        return f'wolne {n} godziny'
-    return f'wolnych {n} godzin'
-
-
-def _zakresy_wolne_dnia(nauczyciel, dzien, wolne):
-    """Wolne podzakresy każdego zakresu dostępności dnia (panel 'Kalendarz dostępności'):
-    rytm zakresu (60 min + przerwa dnia) bez zajętych slotów, wolne sloty sklejane
-    w ciągłe grupy 'od–do' (pierwszy i ostatni wolny slot, np. 6:00–10:40 i 13:00–14:10,
-    gdy 11:50 jest zajęte). Gdy WSZYSTKIE sloty zakresu są zajęte — 'zajęte'."""
-    przerwa = _przerwa_dnia(nauczyciel, dzien)
-    krok = timedelta(minutes=GODZINA_LEKCJI + przerwa)
-    wolne_set = set(wolne)
-    wynik = []
-    for s, e in _zakresy_dnia(nauczyciel, dzien):
-        sloty = _rytm_zakresu(s, e, krok)
-        wolne_sloty = [t for t in sloty if t.strftime('%H:%M') in wolne_set]
-        if not wolne_sloty:
-            wynik.append('zajęte')
-            continue
-        grupy = []
-        for t in wolne_sloty:
-            if grupy and t - grupy[-1][-1] == krok:
-                grupy[-1].append(t)
-            else:
-                grupy.append([t])
-        wynik.extend(f'{g[0]:%H:%M}–{g[-1]:%H:%M}' for g in grupy)
+    wynik = sorted(set(wynik))
+    # dziś nie pokazujemy godzin, które już minęły (nie da się umówić lekcji w przeszłości)
+    if dzien == timezone.localdate():
+        teraz = timezone.localtime().replace(tzinfo=None)
+        wynik = [
+            h for h in wynik
+            if datetime.combine(dzien, time(int(h[:2]), int(h[3:]))) >= teraz
+        ]
     return wynik
 
 def _tekst_liczby_godzin(n):
@@ -407,7 +381,51 @@ def _zakresy_wolne_dnia(nauczyciel, dzien, wolne):
                 grupy[-1].append(t)
             else:
                 grupy.append([t])
-        wynik.extend(f'{g[0]:%H:%M}–{g[-1]:%H:%M}' for g in grupy)
+        # pojedynczy wolny slot pokazujemy jako pełną lekcję (10:00–11:00, a nie 10:00–10:00)
+        wynik.extend(
+            (f'{g[0]:%H:%M}–{g[-1] + timedelta(minutes=GODZINA_LEKCJI):%H:%M}' if len(g) == 1
+             else f'{g[0]:%H:%M}–{g[-1]:%H:%M}')
+            for g in grupy
+        )
+    return wynik
+
+def _tekst_liczby_godzin(n):
+    """Polska odmiana liczby wolnych godzin: 'wolna 1 godzina', 'wolne 2 godziny',
+    'wolnych 5 godzin' (panel dostępności)."""
+    if n == 1:
+        return 'wolna 1 godzina'
+    if n % 10 in (2, 3, 4) and not 12 <= n % 100 <= 14:
+        return f'wolne {n} godziny'
+    return f'wolnych {n} godzin'
+
+
+def _zakresy_wolne_dnia(nauczyciel, dzien, wolne):
+    """Wolne podzakresy każdego zakresu dostępności dnia (panel 'Kalendarz dostępności'):
+    rytm zakresu (60 min + przerwa dnia) bez zajętych slotów, wolne sloty sklejane
+    w ciągłe grupy 'od–do' (pierwszy i ostatni wolny slot, np. 6:00–10:40 i 13:00–14:10,
+    gdy 11:50 jest zajęte). Gdy WSZYSTKIE sloty zakresu są zajęte — 'zajęte'."""
+    przerwa = _przerwa_dnia(nauczyciel, dzien)
+    krok = timedelta(minutes=GODZINA_LEKCJI + przerwa)
+    wolne_set = set(wolne)
+    wynik = []
+    for s, e in _zakresy_dnia(nauczyciel, dzien):
+        sloty = _rytm_zakresu(s, e, krok)
+        wolne_sloty = [t for t in sloty if t.strftime('%H:%M') in wolne_set]
+        if not wolne_sloty:
+            wynik.append('zajęte')
+            continue
+        grupy = []
+        for t in wolne_sloty:
+            if grupy and t - grupy[-1][-1] == krok:
+                grupy[-1].append(t)
+            else:
+                grupy.append([t])
+        # pojedynczy wolny slot pokazujemy jako pełną lekcję (10:00–11:00, a nie 10:00–10:00)
+        wynik.extend(
+            (f'{g[0]:%H:%M}–{g[-1] + timedelta(minutes=GODZINA_LEKCJI):%H:%M}' if len(g) == 1
+             else f'{g[0]:%H:%M}–{g[-1]:%H:%M}')
+            for g in grupy
+        )
     return wynik
 
 def _etap_ucznia(uczen):
@@ -417,11 +435,17 @@ def _etap_ucznia(uczen):
     nie wypełnił formularza po lekcji;
     'odbyla' / 'nie_odbyla' — wg odpowiedzi korepetytora na pyt. 1."""
     ostatnia = (
-        Lekcja.objects.filter(uczen=uczen, odwolana=False, data__lt=timezone.now())
+        Lekcja.objects.filter(uczen=uczen, data__lt=timezone.now())
         .order_by('-data').first()
     )
     if ostatnia is None:
         return 'nowy'
+    if ostatnia.odwolana:
+        # odwołana lekcja: uczeń wraca do „Nowi”, gdy jest już umówiona kolejna (przyszła),
+        # w przeciwnym razie ląduje w „Nie odbyła się” — setter widzi, że trzeba umówić ponownie
+        if Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=timezone.now()).exists():
+            return 'nowy'
+        return 'nie_odbyla'
     ocena = OcenaLekcji.objects.filter(lekcja=ostatnia).first()
     if ocena is None or ocena.odbyla_sie is None:
         return 'do_potwierdzenia'
@@ -431,6 +455,33 @@ def _moze_zarzadzac_uczniem(user, uczen):
     """Czy user może wykonywać akcje settera dla tego ucznia:
     szef/koordynator — wszyscy, osoba umawiająca — tylko swoi (umowil)."""
     return czy_szef(user) or czy_koordynator(user) or uczen.umowil_id == user.id
+
+
+MAPA_POZIOMOW_UCZEN_NA_NAUCZYCIEL = {
+    'podstawowka': 'podstawowka',
+    'podstawówka': 'podstawowka',
+    'srednia podstawa': 'srednia podstawa',
+    'srednia rozszerzenie': 'srednia rozszerzenie',
+    'studia': 'studia',
+}
+
+
+def _korepetytorzy_dla_przedmiotu(przedmiot, poziom, aktualny=None):
+    """Lista aktywnych korepetytorów uczących DANY przedmiot na DANYM poziomie
+    (plus aktualnie przypisany, nawet gdy nieaktywny) — bez korepetytorów
+    od innych przedmiotów."""
+    poziom_n = MAPA_POZIOMOW_UCZEN_NA_NAUCZYCIEL.get(poziom, poziom)
+    nazwy = []
+    if przedmiot:
+        wpisane = PrzedmiotNauczyciela.objects.filter(przedmiot=przedmiot, poziom=poziom_n)
+        nazwy = [
+            f'{n.imie} {n.nazwisko}'.strip()
+            for n in Nauczyciel.objects.filter(przedmioty__in=wpisane, aktywny=True)
+            .distinct().order_by('nazwisko', 'imie')
+        ]
+    if aktualny and aktualny not in nazwy:
+        nazwy.insert(0, aktualny)
+    return nazwy
 
 
 
@@ -643,9 +694,26 @@ def pulpit(request):
             'rok': teraz.year,
             'miesiac': teraz.month,
         })
+    jest_nauczycielem = getattr(request.user, 'nauczyciel_id', None) is not None
+    moje_rozliczenie = None
+    if jest_nauczycielem:
+        # „Moje rozliczenie” — odbyte lekcje z feedbackiem × stawka w bieżącym miesiącu
+        teraz = timezone.now()
+        wszyscy = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
+        rozliczenia, _, _ = _rozliczenia_za_miesiac(teraz.year, teraz.month, wszyscy)
+        moje_rozliczenie = next(
+            (r for r in rozliczenia if r['nauczyciel'].id == request.user.nauczyciel_id), None,
+        )
+        return render(request, 'konta/pulpit.html', {
+            'na_dzis': False,
+            'jest_nauczycielem': True,
+            'moje_rozliczenie': moje_rozliczenie,
+            'miesiac_nazwa': MIESIACE[teraz.month - 1],
+            'rok': teraz.year,
+        })
     return render(request, 'konta/pulpit.html', {
         'na_dzis': False,
-        'jest_nauczycielem': getattr(request.user, 'nauczyciel_id', None) is not None,
+        'jest_nauczycielem': False,
     })
 
 
@@ -659,14 +727,15 @@ def dostepnosci_tygodnia(dni):
         .prefetch_related('przedmioty')
         .order_by('nazwisko', 'imie')
     )
-    # przedmioty nauczyciela z klasą koloru poziomu (legenda w zakładce Uczniowie) — raz na nauczyciela, bez N+1
-    przedmioty_na_nauczyciela = {
-        n.id: [
-            {'przedmiot': p.przedmiot, 'klasa': _klasa_poziomu(p.poziom)}
-            for p in sorted(n.przedmioty.all(), key=lambda p: p.przedmiot)
-        ]
-        for n in nauczyciele
-    }
+    # przedmioty nauczyciela pogrupowane: przedmiot + lista poziomów + klasa koloru (legenda w zakładce Uczniowie)
+    poziomy_txt = dict(POZIOMY_NAUCZYCIELA)
+    przedmioty_na_nauczyciela = {}
+    for n in nauczyciele:
+        grupy = {}
+        for p in sorted(n.przedmioty.all(), key=lambda p: p.przedmiot):
+            g = grupy.setdefault(p.przedmiot, {'przedmiot': p.przedmiot, 'poziomy': [], 'klasa': _klasa_poziomu(p.poziom)})
+            g['poziomy'].append(poziomy_txt.get(p.poziom, p.poziom))
+        przedmioty_na_nauczyciela[n.id] = list(grupy.values())
     terminy = (
         Dostepnosc.objects
         .filter(data_od__lte=dni[-1], data_do__gte=dni[0])
@@ -854,11 +923,7 @@ def uczniowie(request):
     """Zakładka uczniowie: lista, formularz dodawania i dostępność nauczycieli.
     Zwykły pracownik widzi tylko uczniów, których sam umówił.
     Konto nauczyciela nie ma tu wstępu (widzi tylko swój kalendarz)."""
-    if (
-        getattr(request.user, 'nauczyciel_id', None)
-        and str(request.user.nauczyciel_id) != request.GET.get('nauczyciel', '')
-    ):
-        return JsonResponse({'blad': 'Brak uprawnień.'}, status=403)
+    if getattr(request.user, 'nauczyciel_id', None):
         raise PermissionDenied
     dost = _kontekst_dostepnosci(request)
     if czy_szef(request.user) or czy_koordynator(request.user):
@@ -937,6 +1002,25 @@ def uczniowie(request):
             })
         uczen.kto_umowil = request.user.get_full_name() or request.user.username
         uczen.umowil = request.user
+        # ostrzeżenie o duplikacie: telefon / e-mail już w bazie (inny aktywny uczeń)
+        tel = (uczen.telefon_glowny or '').strip()
+        mail = (uczen.email_glowny or '').strip()
+        if tel not in ('', '-'):
+            inny_tel = Uczen.objects.filter(telefon_glowny=tel, zakonczona=False).first()
+            if inny_tel:
+                messages.warning(
+                    request,
+                    f'Uwaga: telefon {tel} jest już w bazie — uczeń {inny_tel.imie_ucznia} {inny_tel.nazwisko_rodzica}. '
+                    'Sprawdź, czy to nie ten sam uczeń (duplikat).',
+                )
+        if mail not in ('', '-'):
+            inny_mail = Uczen.objects.filter(email_glowny__iexact=mail, zakonczona=False).first()
+            if inny_mail:
+                messages.warning(
+                    request,
+                    f'Uwaga: e-mail {mail} jest już w bazie — uczeń {inny_mail.imie_ucznia} {inny_mail.nazwisko_rodzica}. '
+                    'Sprawdź, czy to nie ten sam uczeń (duplikat).',
+                )
         # link Meet nauczyciela zapisujemy przy uczniu (jeśli uczen nie ma własnego)
         if not uczen.link_meet and nauczyciel and nauczyciel.link_meet:
             uczen.link_meet = nauczyciel.link_meet
@@ -953,16 +1037,28 @@ def uczniowie(request):
                 godzina_od=start_czas,
                 godzina_do=(datetime.combine(date(2000, 1, 1), start_czas) + timedelta(minutes=GODZINA_LEKCJI)).time(),
             )
-        messages.success(request, 'Uczeń został dodany do systemie.')
+        messages.success(request, 'Uczeń został dodany do systemu.')
+        zaloguj_zmiane(
+            request.user, 'dodano_ucznia',
+            f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — {uczen.przedmiot} ({uczen.poziom}), korepetytor: {uczen.korepetytor}, '
+            f'1. lekcja: {timezone.localtime(uczen.pierwsza_lekcja):%d.%m.%Y %H:%M}.',
+            uczen,
+        )
         wyslij_powiadomienie_o_uczniu(request, uczen)
         wyslij_powiadomienie_nauczycielowi(request, uczen)
         wyslij_discord_pierwsza_lekcja(request, uczen)
         wyslij_potwierdzenie_rodzicowi(request, uczen)
-        messages.info(
-            request,
-            'Do rodzica wysłano potwierdzenie zapisu: termin 1. lekcji'
-            + (' i link Meet.' if uczen.link_meet else ' (link Meet poleci osobno, gdy korepetytor go zapisze).'),
-        )
+        if (uczen.email_glowny or '').strip() not in ('', '-'):
+            messages.info(
+                request,
+                'Do rodzica wysłano potwierdzenie zapisu: termin 1. lekcji'
+                + (' i link Meet.' if uczen.link_meet else ' (link Meet poleci osobno, gdy korepetytor go zapisze).'),
+            )
+        else:
+            messages.info(
+                request,
+                'Nie wysłano potwierdzenia do rodzica — brak adresu e-mail (wpisz adres lub „-” w edycji ucznia).',
+            )
         return redirect('uczniowie')
 
     return render(request, 'konta/uczniowie.html', {
@@ -1161,11 +1257,23 @@ def usun_ucznia(request, uczen_id):
     if not czy_szef(request.user):
         raise PermissionDenied
     if request.method == 'POST':
-        zwolnij_blokady_ucznia(uczen)
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
-        zaloguj_zmiane(request.user, 'usunieto_ucznia', f'Uczeń {imie} — usunięty wraz z lekcjami.', uczen)
-        uczen.delete()
-        messages.success(request, f'Uczeń {imie} został usunięty wraz z lekcjami.')
+        if uczen.lekcje.exists() or uczen.wplaty.exists() or uczen.naleznosci.exists():
+            # uczeń z historią (lekcje/wpłaty/należności) — tylko archiwizujemy,
+            # kasowanie na zawsze niszczyłoby rozliczenia
+            zwolnij_blokady_ucznia(uczen)
+            uczen.zakonczona = True
+            uczen.zakonczona_kiedy = timezone.now()
+            uczen.powod_archiwum = 'inne'
+            uczen.powod_archiwum_inne = 'Usunięcie z listy przez szefa — dane zachowane w archiwum.'
+            uczen.save(update_fields=['zakonczona', 'zakonczona_kiedy', 'powod_archiwum', 'powod_archiwum_inne'])
+            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'Uczeń {imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty).', uczen)
+            messages.info(request, f'Uczeń {imie} ma lekcje lub wpłaty — trafił do Archiwum (nie został skasowany).')
+        else:
+            zwolnij_blokady_ucznia(uczen)
+            zaloguj_zmiane(request.user, 'usunieto_ucznia', f'Uczeń {imie} — usunięty wraz z lekcjami.', uczen)
+            uczen.delete()
+            messages.success(request, f'Uczeń {imie} został usunięty wraz z lekcjami.')
         return redirect('lekcje')
     return render(request, 'konta/usun_ucznia.html', {'uczen': uczen})
 
@@ -1695,6 +1803,19 @@ def _prosi_o_koordynatora(request, nauczyciel, dzien_data, akcja_txt, lekcje_txt
              f'dzień {dzien_data:%d.%m.%Y}.')
     if lekcje_txt:
         tresc += f' Zajęcia w zakresie: {lekcje_txt}.'
+    dane = dane or {}
+    # blokada podwójnego kliknięcia: to samo zgłoszenie (akcja + lekcja) od tego samego
+    # korepetytora w ciągu 5 min i nadal aktywne = dubel → nie zapisujemy drugi raz
+    if dane.get('lekcja_id'):
+        dubel = Zgloszenie.objects.filter(
+            autor=request.user, zrealizowane=False,
+            dane__akcja=dane.get('akcja'), dane__lekcja_id=dane.get('lekcja_id'),
+            utworzone__gte=timezone.now() - timedelta(minutes=5),
+        ).exists()
+        if dubel:
+            return JsonResponse({
+                'blad': 'To zgłoszenie zostało już wysłane — poczekaj na zatwierdzenie przez koordynatora.',
+            }, status=403)
     Zgloszenie.objects.create(
         autor=request.user,
         kategoria='zajęcia',
@@ -1771,6 +1892,8 @@ def kalendarz_dane(request, nauczyciel_id):
             koniec_zakresu = datetime.strptime(request.POST.get('do', ''), '%H:%M').time()
         except ValueError:
             return JsonResponse({'blad': 'Nieprawidłowy zakres godzin.'}, status=400)
+        if start >= koniec_zakresu:
+            return JsonResponse({'blad': '„Od” musi być wcześniejsze niż „do”.'}, status=400)
         odznaczyc = request.POST.get('tryb') == 'odznacz'
         # zawsze co tydzień (bez opcji „nie” i „co 2 tygodnie”) — decyzja szefa
         cykliczny = not odznaczyc
@@ -1985,6 +2108,14 @@ def kalendarz_dane(request, nauczyciel_id):
             )
         lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
+        zaloguj_zmiane(
+            request.user,
+            'odwolano_lekcje' if lekcja.odwolana else 'przywrocono_lekcje',
+            f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — lekcja '
+            f'{timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} '
+            + ('odwołana' if lekcja.odwolana else 'przywrócona') + f' w kalendarzu {nauczyciel.imie} {nauczyciel.nazwisko}.',
+            lekcja.uczen,
+        )
         komunikat = (f'Lekcja {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} odwołana — tylko ten termin, cykl zostaje.'
                      if lekcja.odwolana else
                      f'Lekcja {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} przywrócona.')
@@ -2017,6 +2148,12 @@ def kalendarz_dane(request, nauczyciel_id):
             return JsonResponse({'blad': f'Korepetytor nie ma wolnej godziny {nowy_dzien:%d.%m} o {nowa_godzina:%H:%M}.'}, status=400)
         lekcja.data = timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina))
         lekcja.save(update_fields=['data'])
+        zaloguj_zmiane(
+            request.user, 'przesunieto_lekcje',
+            f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — lekcja przesunięta: '
+            f'{stara:%d.%m.%Y %H:%M} → {nowy_dzien:%d.%m.%Y} {nowa_godzina:%H:%M}.',
+            lekcja.uczen,
+        )
         komunikat = (f'Lekcja przesunięta: {stara:%d.%m.%Y %H:%M} → {nowy_dzien:%d.%m.%Y} {nowa_godzina:%H:%M} '
                      f'(tylko ten jeden termin; cykl bez zmian).')
     else:
@@ -2159,6 +2296,12 @@ def lekcje(request):
                 ocena.odbyla_sie = True
                 ocena.wypelnil = request.user
                 ocena.save(update_fields=['odbyla_sie', 'wypelnil'])
+            zaloguj_zmiane(
+                request.user, 'lekcja_odbyla_setter',
+                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — lekcja '
+                f'{timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} potwierdzona przyciskiem settera (bez feedbacku korepetytora).',
+                lekcja.uczen,
+            )
             messages.success(request, f'Lekcja {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} oznaczona jako odbyta.')
             return redirect('lekcje')
         if akcja == 'checkbox':
@@ -2172,6 +2315,12 @@ def lekcje(request):
                 raise PermissionDenied
             setattr(ocena, pole, request.POST.get('wartosc') == '1')
             ocena.save(update_fields=[pole])
+            zaloguj_zmiane(
+                request.user, 'checkbox_lekcji',
+                f'{ocena.lekcja.uczen.imie_ucznia} {ocena.lekcja.uczen.nazwisko_rodzica} — lekcja '
+                f'{timezone.localtime(ocena.lekcja.data):%d.%m.%Y %H:%M}: {pole} = {"tak" if request.POST.get("wartosc") == "1" else "nie"}.',
+                ocena.lekcja.uczen,
+            )
             if pole == 'na_fanpage':
                 # prowizja liczy fanpage z karty ucznia — trzymamy jedno źródło prawdy
                 u = ocena.lekcja.uczen
@@ -2278,7 +2427,7 @@ def lekcje(request):
             ref = timezone.localtime(u.pierwsza_lekcja) if u.pierwsza_lekcja else None
             wiersz = {'uczen': u, 'lekcja': None, 'lekcja_data': ref, 'ocena': None, 'czerwony': False}
         else:
-            lekcja = Lekcja.objects.filter(uczen=u, odwolana=False, data__lt=teraz).order_by('-data').first()
+            lekcja = Lekcja.objects.filter(uczen=u, data__lt=teraz).order_by('-data').first()
             ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first() if lekcja else None
             ref = timezone.localtime(lekcja.data) if lekcja else None
             czerwony = bool(
@@ -2286,12 +2435,15 @@ def lekcje(request):
                 and not (ocena.wrazenia_zebrane and ocena.oplacona and ocena.kolejna_umowiona and ocena.na_fanpage)
             )
             wiersz = {'uczen': u, 'lekcja': lekcja, 'lekcja_data': ref, 'ocena': ocena, 'czerwony': czerwony}
+            # „opłacona” zaznacza się sama, gdy saldo ucznia = 0 (jedno źródło prawdy: saldo)
+            saldo_u = saldo_ucznia(u, date.today())
             wiersz['checkboxy'] = [
                 ('wrazenia_zebrane', 'zebrane wrażenia od rodzica', ocena.wrazenia_zebrane if ocena else False),
-                ('oplacona', 'opłacona', ocena.oplacona if ocena else False),
+                ('oplacona', 'opłacona (auto, gdy saldo = 0)', (ocena.oplacona or saldo_u <= 0) if ocena else False),
                 ('kolejna_umowiona', 'umówiona kolejna lekcja / stały termin', ocena.kolejna_umowiona if ocena else False),
-                ('na_fanpage', 'przerzucony na fanpage', ocena.na_fanpage if ocena else False),
+                ('na_fanpage', 'przerzucony na fanpage (tylko szef)', ocena.na_fanpage if ocena else False),
             ] if ocena else []
+        wiersz['korepetytorzy'] = _korepetytorzy_dla_przedmiotu(u.przedmiot, u.poziom, u.korepetytor)
         if ref and (ref.year, ref.month) == (rok, miesiac):
             sekcje[{'nowy': 'nowi'}.get(etap, etap)].append(wiersz)
     for klucz in sekcje:
@@ -2383,8 +2535,9 @@ def _ustawienia_prowizji():
 
 
 def _odbyte_z_feedbackiem(qs):
-    """Lekcje odbyte (nieodwołane) Z feedbackiem korepetytora (ocena + „odbyła się")."""
-    return qs.filter(odwolana=False, ocena__isnull=False, ocena__odbyla_sie=True)
+    """Lekcje odbyte (nieodwołane) Z pełnym feedbackiem korepetytora — formularz musi mieć
+    wpisany temat (sam przycisk „odbyła się” u settera NIE liczy się jako feedback)."""
+    return qs.filter(odwolana=False, ocena__isnull=False, ocena__odbyla_sie=True, ocena__temat__gt='')
 
 
 def _pierwsza_odbyta_lekcja(uczen):
@@ -2394,9 +2547,10 @@ def _pierwsza_odbyta_lekcja(uczen):
 
 def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
     """Rozliczenia za miesiąc (etap 4d).
-    Korepetytor: tylko lekcje ODBYTE Z FEEDBACKIEM opłaconych uczniów w tym miesiącu,
+    Korepetytor: lekcje ODBYTE Z FEEDBACKIEM korepetytora w tym miesiącu — niezależnie
+    od tego, czy rodzic zapłacił (korepetytor dostaje za odbytą lekcję);
     kwota = stawka (przedmiot+poziom) × liczba takich lekcji.
-    Setter: prowizja = (uczniowie z odbytą 1. lekcją w tym miesiącu) × stawka_1lekcja
+    Setter: prowizja = (uczniowie z odbytą 1. lekcją Z FEEDBACKIEM w tym miesiącu) × stawka_1lekcja
             + (ci z nich na fanpage) × stawka_fanpage. Stawki z Ustawień."""
     stawki = _ustawienia_prowizji()
     rozliczenia = []
@@ -2410,10 +2564,9 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
         ]
         if not jego_uczniowie:
             continue
-        zaplacone_uczniowie = [u for u in jego_uczniowie if u.zaplacone]
         kwota = Decimal('0')
         liczba_odbytych = 0
-        for u in zaplacone_uczniowie:
+        for u in jego_uczniowie:
             if (u.korepetytor or '').strip().lower() == nazwa_low:
                 odbyte = _odbyte_z_feedbackiem(Lekcja.objects.filter(
                     uczen=u, przedmiot_karta__isnull=True,
@@ -2516,14 +2669,25 @@ def platnosci(request):
         return redirect('platnosci')
 
     if request.method == 'POST' and 'usun_ucznia' in request.POST:
-        # usuwanie uczniów (na zawsze) — tylko szef; koordynator edytuje, ale nie usuwa
+        # usuwanie uczniów — tylko szef; uczeń z lekcjami/wpłatami tylko ARCHIWIZUJEMY
+        # (kasowanie na zawsze niszczyłoby rozliczenia), bez danych kasujemy
         if not czy_szef(request.user):
             raise PermissionDenied
         uczen = get_object_or_404(Uczen, pk=request.POST['uczen_id'])
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
-        zaloguj_zmiane(request.user, 'usunieto_ucznia', f'{imie} — usunięto z listy (zakładka Płatności).', uczen)
-        uczen.delete()
-        messages.success(request, f'{imie} — usunięto z listy.')
+        if uczen.lekcje.exists() or uczen.wplaty.exists() or uczen.naleznosci.exists():
+            zwolnij_blokady_ucznia(uczen)
+            uczen.zakonczona = True
+            uczen.zakonczona_kiedy = timezone.now()
+            uczen.powod_archiwum = 'inne'
+            uczen.powod_archiwum_inne = 'Usunięcie z listy przez szefa — dane zachowane w archiwum.'
+            uczen.save(update_fields=['zakonczona', 'zakonczona_kiedy', 'powod_archiwum', 'powod_archiwum_inne'])
+            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'{imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty), zakładka Płatności.', uczen)
+            messages.info(request, f'{imie} ma lekcje lub wpłaty — zarchiwizowany (zakładka Archiwum), nie skasowany.')
+        else:
+            zaloguj_zmiane(request.user, 'usunieto_ucznia', f'{imie} — usunięto z listy (zakładka Płatności).', uczen)
+            uczen.delete()
+            messages.success(request, f'{imie} — usunięto z listy.')
         return redirect('platnosci')
 
     if request.method == 'POST' and 'wyslij_raport' in request.POST:
@@ -2591,12 +2755,13 @@ def platnosci(request):
     przeterm = przeterminowane(dzis_plat)
     for u in (list(uczniowie_cykliczni) + list(uczniowie_pojedynczy)
               + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)
-              + list(zawieszeni)):
+              + list(zawieszeni) + wszyscy_uczniowie):
         u.saldo = saldo_ucznia(u, dzis_plat)
         u.lekcje_dane = _lekcje_cykliczne_dane(u)
         u.lekcje_json = json.dumps(u.lekcje_dane, ensure_ascii=False)
         u.lekcje_cykliczne_tekst = _lekcje_cykliczne_tekst(u)   # pierwszy miesiąc jako tekst (fallback bez JS)
     return render(request, 'konta/platnosci.html', {
+        'czy_szef': czy_szef(request.user),
         'uczniowie_cykliczni': uczniowie_cykliczni,
         'uczniowie_pojedynczy': uczniowie_pojedynczy,
         'zaplaconi_cykliczni': zaplaconi_cykliczni,
@@ -2615,6 +2780,7 @@ def platnosci(request):
         'stawki_prowizji': stawki_prowizji,
         'zawieszeni': zawieszeni,
         'przeterminowane': przeterm,
+        'wszyscy_uczniowie': wszyscy_uczniowie,
     })
 
 
@@ -2853,6 +3019,11 @@ def moj_tydzien(request, nauczyciel_id=None):
                 'koniec': (timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)).strftime('%H:%M'),
                 'odwolana': lekcja.odwolana,
                 'ma_ocene': hasattr(lekcja, 'ocena'),
+                'bez_feedbacku': bool(
+                    not lekcja.odwolana
+                    and timezone.localtime(lekcja.data) < timezone.now()
+                    and (not hasattr(lekcja, 'ocena') or lekcja.ocena.odbyla_sie is None)
+                ),
             })
         dni.append({
             'data': dzien,
@@ -2862,7 +3033,8 @@ def moj_tydzien(request, nauczyciel_id=None):
             'dzisiaj': dzien == dzisiaj,
         })
 
-    godziny = [f'{h:02d}:00' for h in range(6, 22)]
+    # pełne i pół godziny — zakres „od–do” można ustawić też na :30
+    godziny = [f'{h:02d}:{m:02d}' for h in range(6, 22) for m in (0, 30)]
 
     return render(request, 'konta/moj_tydzien.html', {
         'czy_szef': czy_szef(request.user),
@@ -2873,6 +3045,8 @@ def moj_tydzien(request, nauczyciel_id=None):
         'godziny': godziny,
         'poprzedni_tydzien': poprzedni,
         'nastepny_tydzien': nastepny,
+        'tydzien_od': poniedzialek,
+        'tydzien_do': nastepny - timedelta(days=1),
     })
 @login_required
 def kalendarz_zbiorczy(request):
@@ -2884,6 +3058,8 @@ def kalendarz_zbiorczy(request):
     (pogrupowane po korepetytorach: godzina, uczeń, przedmiot, poziom).
     Kolory: zielony = lekcja nowa/jednorazowa, jasnoniebieski = cykliczna, szary = wolny.
     Dostęp: TYLKO szef i koordynator (nauczyciel i zwykły pracownik → 403)."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user)):
+        raise PermissionDenied
     dzis = date.today()
     try:
         rok = int(request.GET.get('rok') or dzis.year)
@@ -3407,6 +3583,9 @@ def ocena_lekcji(request, lekcja_id):
     if not czy_szef(request.user) and not wlasny:
         raise PermissionDenied
     ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
+    dane_post = None
+    nie_wybrane = bool(ocena and ocena.odbyla_sie is False)
+    skupienie_wybrane = ocena.skupienie if ocena else None
 
     if request.method == 'POST':
         odbyla_txt = (request.POST.get('odbyla_sie') or '').strip()
@@ -3456,13 +3635,30 @@ def ocena_lekcji(request, lekcja_id):
         if bledy:
             for b in bledy:
                 messages.error(request, b)
+            # odpowiedzi z formularza zostają widoczne po błędzie (nie trzeba pisać od nowa)
+            dane_post = request.POST
+            nie_wybrane = (odbyla_txt == 'nie')
+            skupienie_wybrane = None
+            if skupienie_txt:
+                try:
+                    skupienie_wybrane = int(skupienie_txt)
+                except ValueError:
+                    skupienie_wybrane = None
         else:
+            dane_post = None
             if ocena is None:
                 ocena = OcenaLekcji(lekcja=lekcja)
             for klucz, wartosc in dane.items():
                 setattr(ocena, klucz, wartosc)
             ocena.wypelnil = request.user
             ocena.save()
+            zaloguj_zmiane(
+                request.user, 'feedback_lekcji',
+                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — feedback po lekcji '
+                f'{timezone.localtime(lekcja.data):%d.%m.%Y %H:%M}: odbyła się = '
+                f'{"tak" if ocena.odbyla_sie else "nie"}' + (f' ({ocena.get_powod_nieodbycia_display()})' if ocena.odbyla_sie is False else '.'),
+                lekcja.uczen,
+            )
             messages.success(
                 request,
                 'Formularz po lekcji zapisany — uczeń przeszedł do kolejnego etapu u settera.',
@@ -3478,6 +3674,9 @@ def ocena_lekcji(request, lekcja_id):
         'ocena': ocena,
         'powody': OcenaLekcji.POWODY_NIEODBYCIA,
         'nauczyciel': nauczyciel,
+        'dane_post': dane_post,
+        'nie_wybrane': nie_wybrane,
+        'skupienie_wybrane': skupienie_wybrane,
     })
 
 
@@ -3791,7 +3990,7 @@ def zgloszenia(request):
         'zrealizowane': zrealizowane,
     })
 
-def _zastosuj_zgloszenie(zg, post=None):
+def _zastosuj_zgloszenie(zg, post=None, kto=None):
     """Stosuje do kalendarzy akcję zapisaną w zgłoszeniu kategorii 'zajęcia'
     (ta sama logika co akcje szefa w kalendarz_dane). Zwraca (ok, komunikat)."""
     dane = zg.dane or {}
@@ -3810,6 +4009,13 @@ def _zastosuj_zgloszenie(zg, post=None):
             return False, 'Nie znaleziono lekcji do odwołania.'
         lekcja.odwolana = True
         lekcja.save(update_fields=['odwolana'])
+        if kto is not None:
+            zaloguj_zmiane(
+                kto, 'odwolano_lekcje',
+                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — odwołano zajęcia '
+                f'{timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (zatwierdzenie zgłoszenia #{zg.id}).',
+                lekcja.uczen,
+            )
         return True, (f'Odwołano zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} '
                       f'(uczeń: {lekcja.uczen}) — widoczne we wszystkich kalendarzach.')
     if akcja == 'przesun_lekcje':
@@ -3832,6 +4038,13 @@ def _zastosuj_zgloszenie(zg, post=None):
             return False, f'Korepetytor nie ma wolnej godziny {nowy_dzien:%d.%m} o {nowa_godzina:%H:%M}.'
         lekcja.data = timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina))
         lekcja.save(update_fields=['data'])
+        if kto is not None:
+            zaloguj_zmiane(
+                kto, 'przesunieto_lekcje',
+                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — przesunięto zajęcia: '
+                f'{stara:%d.%m.%Y %H:%M} → {nowy_dzien:%d.%m.%Y} {nowa_godzina:%H:%M} (zatwierdzenie zgłoszenia #{zg.id}).',
+                lekcja.uczen,
+            )
         return True, (f'Przesunięto zajęcia: {stara:%d.%m.%Y %H:%M} → {nowy_dzien:%d.%m.%Y} {nowa_godzina:%H:%M} '
                       '— weszło do wszystkich kalendarzy.')
     if akcja in ('usun_zakres', 'usun_caly_zakres', 'wyczysc_dzien'):
@@ -3897,7 +4110,7 @@ def rozpatrz_zgloszenie(request, zgloszenie_id):
             wolne_per_dzien[d.isoformat()] = wolne_godziny_nauczyciela(nauczyciel, d, pomijaj_uczen_id=lekcja.uczen_id)
     if request.method == 'POST' and not zg.zrealizowane:
         if 'zatwierdz' in request.POST:
-            ok, komunikat = _zastosuj_zgloszenie(zg, request.POST)
+            ok, komunikat = _zastosuj_zgloszenie(zg, request.POST, kto=request.user)
             if not ok:
                 messages.error(request, komunikat)
                 return redirect('rozpatrz_zgloszenie', zgloszenie_id=zg.id)
@@ -4080,9 +4293,10 @@ def baza_uczniow(request):
         statystyki.append({
             'nazwa': (p.get_full_name() or p.username).strip(),
             'umowieni': Uczen.objects.filter(umowil=p, dodano__year=rok, dodano__month=miesiac).count(),
-            'odbyte': Lekcja.objects.filter(
-                uczen__umowil=p, odwolana=False, data__year=rok, data__month=miesiac
-            ).count(),
+            # „odbyte” liczymy tak samo jak w rozliczeniach — tylko z feedbackiem korepetytora
+            'odbyte': _odbyte_z_feedbackiem(Lekcja.objects.filter(
+                uczen__umowil=p, data__year=rok, data__month=miesiac
+            )).count(),
         })
 
     return render(request, 'konta/baza_uczniow.html', {
@@ -4186,7 +4400,11 @@ def platnosci_ucznia(request, uczen_id):
                 )
                 messages.success(request, 'Zapisano ustawienia płatności.')
                 return redirect('platnosci_ucznia', uczen_id=uczen.id)
-            messages.error(request, 'Popraw błędy w ustawieniach płatności.')
+            # komunikat z nazwą konkretnego pola, które jest złe
+            for nazwa_pola, bledy in form.errors.items():
+                etykieta = form.fields[nazwa_pola].label if nazwa_pola in form.fields else 'formularz'
+                for b in bledy:
+                    messages.error(request, f'{etykieta}: {b}')
         elif 'zaplacono' in request.POST:
             saldo = saldo_ucznia(uczen)
             if saldo > 0:
@@ -4234,12 +4452,20 @@ def platnosci_ucznia(request, uczen_id):
             uczen.zawieszona = True
             uczen.zawieszono_kiedy = timezone.now()
             uczen.save(update_fields=['zawieszona', 'zawieszono_kiedy'])
+            # przyszłe lekcje odwołujemy — inaczej blokowałyby grafik korepetytora
+            liczba_odwolanych = Lekcja.objects.filter(
+                uczen=uczen, odwolana=False, data__gte=timezone.now(),
+            ).update(odwolana=True)
             zaloguj_zmiane(
                 request.user, 'zawieszono',
                 f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zawieszono współpracę '
-                f'(naliczanie płatności i lekcje wstrzymane).', uczen,
+                f'(naliczanie płatności wstrzymane, odwołano {liczba_odwolanych} przyszłych lekcji).', uczen,
             )
-            messages.success(request, 'Zawieszono współpracę — naliczanie płatności i lekcje wstrzymane.')
+            messages.success(
+                request,
+                f'Zawieszono współpracę — naliczanie płatności wstrzymane, odwołano {liczba_odwolanych} przyszłych lekcji '
+                '(grafik korepetytora zwolniony).',
+            )
         elif 'wznow' in request.POST:
             uczen.zawieszona = False
             uczen.zawieszono_kiedy = None
@@ -4249,6 +4475,18 @@ def platnosci_ucznia(request, uczen_id):
                 f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — wznowiono współpracę.', uczen,
             )
             messages.success(request, 'Wznowiono współpracę.')
+        elif 'cofnij_wplate' in request.POST:
+            # cofnięcie wpłaty klikniętej przez pomyłkę
+            w = get_object_or_404(Wplata, pk=request.POST.get('wplata_id'), uczen=uczen)
+            kwota = w.kwota
+            tytul = w.tytul
+            w.delete()
+            zaloguj_zmiane(
+                request.user, 'cofnieto_wplate',
+                f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — cofnięto wpłatę {kwota} zł ({w.data_wplywu}, „{tytul}").',
+                uczen,
+            )
+            messages.success(request, f'Cofnięto wpłatę {kwota} zł — saldo ucznia wzrosło.')
         return redirect('platnosci_ucznia', uczen_id=uczen.id)
     form = FormularzUstawienPlatnosci(instance=u)
     dzis = timezone.localdate()

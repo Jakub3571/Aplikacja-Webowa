@@ -15,44 +15,44 @@
 
     <fieldset>
       <legend>1. Czy lekcja się odbyła? <span class="gwiazdka">*</span></legend>
-      <label><input type="radio" name="odbyla_sie" value="tak" {% if ocena and ocena.odbyla_sie %}checked{% endif %} required> Tak</label>
-      <label><input type="radio" name="odbyla_sie" value="nie" {% if ocena and ocena.odbyla_sie == False %}checked{% endif %}> Nie</label>
-      <div id="blok-nie" {% if not ocena or ocena.odbyla_sie != False %}style="display:none"{% endif %}>
+      <label><input type="radio" name="odbyla_sie" value="tak" {% if dane_post %}{% if dane_post.odbyla_sie == 'tak' %}checked{% endif %}{% elif ocena and ocena.odbyla_sie %}checked{% endif %} required> Tak</label>
+      <label><input type="radio" name="odbyla_sie" value="nie" {% if dane_post %}{% if dane_post.odbyla_sie == 'nie' %}checked{% endif %}{% elif ocena and ocena.odbyla_sie == False %}checked{% endif %}> Nie</label>
+      <div id="blok-nie" {% if not nie_wybrane %}style="display:none"{% endif %}>
         <label for="id_powod">Powód <span class="gwiazdka">*</span></label>
         <select name="powod_nieodbycia" id="id_powod">
           <option value="">— wybierz powód —</option>
           {% for wartosc, etykieta in powody %}
-          <option value="{{ wartosc }}" {% if ocena and ocena.powod_nieodbycia == wartosc %}selected{% endif %}>{{ etykieta }}</option>
+          <option value="{{ wartosc }}" {% if dane_post %}{% if dane_post.powod_nieodbycia == wartosc %}selected{% endif %}{% elif ocena and ocena.powod_nieodbycia == wartosc %}selected{% endif %}>{{ etykieta }}</option>
           {% endfor %}
         </select>
         <p class="podpowiedz">Przy „Nie” dalszych pytań nie ma.</p>
       </div>
     </fieldset>
 
-    <div id="blok-tak" {% if ocena and ocena.odbyla_sie == False %}style="display:none"{% endif %}>
+    <div id="blok-tak" {% if nie_wybrane %}style="display:none"{% endif %}>
       <label for="id_temat">2. Temat — co dokładnie dzisiaj przerobiliście? <span class="gwiazdka">*</span></label>
-      <textarea name="temat" id="id_temat" rows="3" required>{% if ocena %}{{ ocena.temat }}{% endif %}</textarea>
+      <textarea name="temat" id="id_temat" rows="3" required>{% if dane_post %}{{ dane_post.temat }}{% elif ocena %}{{ ocena.temat }}{% endif %}</textarea>
 
       <label for="id_skupienie">3. Skupienie ucznia (1 = bardzo słabe, 5 = bardzo dobre) <span class="gwiazdka">*</span></label>
       <select name="skupienie" id="id_skupienie" required>
         <option value="">— wybierz 1–5 —</option>
         {% for n in "12345" %}
-        <option value="{{ n }}" {% if ocena and ocena.skupienie == n|add:0 %}selected{% endif %}>{{ n }}</option>
+        <option value="{{ n }}" {% if dane_post %}{% if dane_post.skupienie == n %}selected{% endif %}{% elif ocena and ocena.skupienie == n|add:0 %}selected{% endif %}>{{ n }}</option>
         {% endfor %}
       </select>
-      <div id="blok-skupienie" {% if not ocena or not ocena.skupienie or ocena.skupienie >= 4 %}style="display:none"{% endif %}>
+      <div id="blok-skupienie" {% if not skupienie_wybrane or skupienie_wybrane >= 4 %}style="display:none"{% endif %}>
         <label for="id_skupienie_wyjasnienie">Co dokładnie się działo? (przy skupieniu poniżej 4 — obowiązkowe) <span class="gwiazdka">*</span></label>
-        <textarea name="skupienie_wyjasnienie" id="id_skupienie_wyjasnienie" rows="3">{% if ocena %}{{ ocena.skupienie_wyjasnienie }}{% endif %}</textarea>
+        <textarea name="skupienie_wyjasnienie" id="id_skupienie_wyjasnienie" rows="3">{% if dane_post %}{{ dane_post.skupienie_wyjasnienie }}{% elif ocena %}{{ ocena.skupienie_wyjasnienie }}{% endif %}</textarea>
       </div>
 
       <label for="id_dobrze">4. Co dzisiaj dobrze poszło?</label>
-      <textarea name="dobrze_poszlo" id="id_dobrze" rows="2">{% if ocena %}{{ ocena.dobrze_poszlo }}{% endif %}</textarea>
+      <textarea name="dobrze_poszlo" id="id_dobrze" rows="2">{% if dane_post %}{{ dane_post.dobrze_poszlo }}{% elif ocena %}{{ ocena.dobrze_poszlo }}{% endif %}</textarea>
 
       <label for="id_zle">5. Co dzisiaj nie poszło?</label>
-      <textarea name="nie_poszlo" id="id_zle" rows="2">{% if ocena %}{{ ocena.nie_poszlo }}{% endif %}</textarea>
+      <textarea name="nie_poszlo" id="id_zle" rows="2">{% if dane_post %}{{ dane_post.nie_poszlo }}{% elif ocena %}{{ ocena.nie_poszlo }}{% endif %}</textarea>
 
       <label for="id_zadanie">6. Zadanie domowe <span class="gwiazdka">*</span> <span class="podpowiedz">(wpisz „-”, jeśli nie było)</span></label>
-      <textarea name="zadanie_domowe" id="id_zadanie" rows="2" required>{% if ocena %}{{ ocena.zadanie_domowe }}{% endif %}</textarea>
+      <textarea name="zadanie_domowe" id="id_zadanie" rows="2" required>{% if dane_post %}{{ dane_post.zadanie_domowe }}{% elif ocena %}{{ ocena.zadanie_domowe }}{% endif %}</textarea>
     </div>
 
     <button type="submit">Zapisz formularz</button>
@@ -67,15 +67,33 @@
     var blokNie = document.getElementById('blok-nie');
     var skupienie = document.getElementById('id_skupienie');
     var blokSkupienie = document.getElementById('blok-skupienie');
+    // pola w bloku „Tak” są wymagane TYLKO gdy wybrano „Tak” — przy „Nie” przeglądarka
+    // nie może blokować wysyłki ukrytymi wymaganymi polami
+    var polaTak = [
+      document.getElementById('id_temat'),
+      skupienie,
+      document.getElementById('id_zadanie'),
+      document.getElementById('id_powod'),
+      document.getElementById('id_skupienie_wyjasnienie')
+    ];
     function odswiez() {
       var wybrane = document.querySelector('input[name="odbyla_sie"]:checked');
       var nie = wybrane && wybrane.value === 'nie';
       blokTak.style.display = nie ? 'none' : '';
       blokNie.style.display = nie ? '' : 'none';
+      document.getElementById('id_temat').required = !nie;
+      skupienie.required = !nie;
+      document.getElementById('id_zadanie').required = !nie;
+      document.getElementById('id_powod').required = !!nie;
+      odswiezSkupienie();
     }
     function odswiezSkupienie() {
       var v = parseInt(skupienie.value, 10);
-      blokSkupienie.style.display = (v && v < 4) ? '' : 'none';
+      var pokazac = (v && v < 4);
+      blokSkupienie.style.display = pokazac ? '' : 'none';
+      var wybrane = document.querySelector('input[name="odbyla_sie"]:checked');
+      var nie = wybrane && wybrane.value === 'nie';
+      document.getElementById('id_skupienie_wyjasnienie').required = !!(pokazac && !nie);
     }
     radia.forEach(function (r) { r.addEventListener('change', odswiez); });
     if (skupienie) skupienie.addEventListener('change', odswiezSkupienie);

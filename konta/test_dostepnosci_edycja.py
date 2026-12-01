@@ -139,9 +139,17 @@ class EdycjaCyklicznaTests(TestCase):
             'link_meet': '',
         }, follow=True)
 
+    def _przyszly_dzien_godzina(self, dzien_tyg, godzina_txt):
+        # pierwszy dzień o podanym tygodniu/godzinie, który jest jeszcze w przyszłości
+        d = date.today()
+        while True:
+            if d.weekday() == dzien_tyg and datetime.combine(d, datetime.strptime(godzina_txt, '%H:%M').time()) > timezone.localtime().replace(tzinfo=None):
+                return d
+            d += timedelta(days=1)
+
     def test_edycja_zmienia_godzine_stare_terminy_odwolane(self):
         self.client.force_login(self.pracownik)
-        r = self._post_cykliczna(1, '16:00')
+        r = self._post_cykliczna(1, '16:00', data_od=self._przyszly_dzien_godzina(1, '16:00'))
         self.assertContains(r, 'umówione')
         self.assertTrue(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).exists())
         stare = Lekcja.objects.filter(uczen=self.uczen, odwolana=False)

@@ -10,6 +10,8 @@
     --tlo: #0f172a; --karta: #1e293b; --tekst: #f1f5f9; --akcent: #3b82f6; --akcent-ciemny: #2563eb;
     --blad: #f87171; --ramka: #334155;
   }
+  .pigulka-bez-feedbacku { background: #7f1d1d; border-color: #f87171; color: #fecaca; }
+  .wiersz-czerwony td { background: #4a1d22; }
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -52,6 +54,9 @@ body {
   .zakladki { justify-content: center; }
   .zakladki a { flex: 1 1 auto; text-align: center; }
   .tabela { font-size: 0.8rem; }
+  .tabela-siata th, .tabela-siata td { padding: 0.3rem 0.35rem; }
+  .tabela-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .cb { font-size: 1.15rem; padding: 0.25rem 0.5rem; }
 }
 
 .karta {
@@ -717,6 +722,8 @@ details.wolne-godziny .wolne-lista {
 .lekcja-przywroc { color: #2e9e5b; font-weight: 700; }
 .lekcja-ocena { font-size: .8rem; padding: 0 .15rem; text-decoration: none; }
 .pigulka-odwolana { opacity: .55; text-decoration: line-through; }
+/* lekcja, której termin minął, a korepetytor nie wypełnił jeszcze feedbacku */
+.pigulka-bez-feedbacku { background: #f8d7da; border-color: #dc2626; color: #7a1020; }
 #przesun-okienko { margin-top: .75rem; }
 
 /* Legenda kolorów poziomów — TYLKO zakładka Uczniowie (kalendarz dostępności) */

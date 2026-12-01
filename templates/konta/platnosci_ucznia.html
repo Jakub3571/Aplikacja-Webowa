@@ -95,7 +95,7 @@
     <h2>Wpłaty</h2>
     <div class="tabela-wrapper">
       <table class="tabela tabela-siata" id="tabela-wplaty" data-szukanie="wylaczone">
-        <thead><tr><th>Data wpływu</th><th>Kwota</th><th>Tytuł</th><th>Nadawca</th></tr></thead>
+        <thead><tr><th>Data wpływu</th><th>Kwota</th><th>Tytuł</th><th>Nadawca</th><th></th></tr></thead>
         <tbody>
           {% for w in wplaty %}
           <tr>
@@ -103,9 +103,17 @@
             <td>{{ w.kwota }} zł</td>
             <td>{{ w.tytul }}</td>
             <td>{{ w.nadawca }}</td>
+            <td>
+              <form method="post" onsubmit="return confirm('Cofnąć wpłatę {{ w.kwota }} zł z dnia {{ w.data_wplywu|date:"d.m.Y" }}? Saldo ucznia wzrośnie.');">
+                {% csrf_token %}
+                <input type="hidden" name="cofnij_wplate" value="1" />
+                <input type="hidden" name="wplata_id" value="{{ w.id }}" />
+                <button type="submit" class="przycisk-usun" title="Cofnij wpłatę (np. kliknięta przez pomyłkę)">↩ cofnij</button>
+              </form>
+            </td>
           </tr>
           {% empty %}
-          <tr><td colspan="4" class="pusto">Brak wpłat.</td></tr>
+          <tr><td colspan="5" class="pusto">Brak wpłat.</td></tr>
           {% endfor %}
         </tbody>
       </table>

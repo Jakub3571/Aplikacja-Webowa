@@ -28,11 +28,12 @@
   {% endif %}
   <form method="post" class="formularz" id="formularz-ucznia">
     {% csrf_token %}
-    <label for="{{ form.data_pierwszej_lekcji.id_for_label }}">Data 1. lekcji</label>
+    <label for="{{ form.data_pierwszej_lekcji.id_for_label }}">Data 1. lekcji <span class="podpowiedz">(zostaw puste, aby nie zmieniać terminu)</span></label>
     {{ form.data_pierwszej_lekcji }}
 
-    <label for="{{ form.godzina_pierwszej_lekcji.id_for_label }}">Godzina 1. lekcji</label>
+    <label for="{{ form.godzina_pierwszej_lekcji.id_for_label }}">Godzina 1. lekcji <span class="podpowiedz">(zostaw puste, aby nie zmieniać terminu)</span></label>
     {{ form.godzina_pierwszej_lekcji }}
+    <p class="podpowiedz">Przy zmianie terminu wybierz datę i korepetytora — pokażą się jego wolne godziny.</p>
 
     <label for="{{ form.przedmiot.id_for_label }}">Przedmiot <span class="gwiazdka">*</span></label>
     {{ form.przedmiot }}
@@ -144,6 +145,78 @@
   </form>
 </section>
 </div>
+
+<script>
+  // główny formularz edycji: dynamiczne wolne godziny wybranego korepetytora
+  // (zmiana terminu bez przepisywania reszty danych)
+  (function () {
+    var selData = document.getElementById('{{ form.data_pierwszej_lekcji.id_for_label }}');
+    var selGodzina = document.getElementById('{{ form.godzina_pierwszej_lekcji.id_for_label }}');
+    var selKorepetytor = document.getElementById('{{ form.korepetytor.id_for_label }}');
+    var selPrzedmiot = document.getElementById('{{ form.przedmiot.id_for_label }}');
+    var selPoziom = document.getElementById('{{ form.poziom.id_for_label }}');
+    if (!selData || !selGodzina || !selKorepetytor) return;
+    var UCZEN_ID = '{{ uczen.id }}';
+    var mapaId = {};
+
+    function odswiezKorepetytorow() {
+      if (!selPrzedmiot || !selPoziom) return;
+      var przedmiot = selPrzedmiot.value;
+      var poziom = selPoziom.value;
+      if (!przedmiot || !poziom) return;
+      var biezacy = selKorepetytor.value;
+      fetch('{% url "korepetytorzy_dane" %}?przedmiot=' + encodeURIComponent(przedmiot) + '&poziom=' + encodeURIComponent(poziom))
+        .then(function (odp) { return odp.json(); })
+        .then(function (wynik) {
+          mapaId = {};
+          var opcje = '<option value="">— wybierz korepetytora —</option>';
+          (wynik.korepetytorzy || []).forEach(function (k) {
+            mapaId[k.nazwa] = k.id;
+            opcje += '<option value="' + k.nazwa + '">' + k.nazwa + '</option>';
+          });
+          selKorepetytor.innerHTML = opcje;
+          if (biezacy && mapaId[biezacy] !== undefined) selKorepetytor.value = biezacy;
+          odswiezGodziny();
+        })
+        .catch(function () {});
+    }
+
+    function odswiezGodziny() {
+      var data = selData.value;
+      var id = mapaId[selKorepetytor.value];
+      if (!data || !id) {
+        if (selGodzina.dataset.pelne === '1') return;
+      }
+      if (!data || !id) return;
+      fetch('{% url "korepetytorzy_dane" %}?nauczyciel=' + id + '&data=' + encodeURIComponent(data) + '&uczen=' + UCZEN_ID, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      })
+        .then(function (odp) { return odp.json(); })
+        .then(function (wynik) {
+          var biezaca = selGodzina.value;
+          var opcje = '<option value="">— wybierz godzinę —</option>';
+          (wynik.godziny || []).forEach(function (g) {
+            opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
+          });
+          if (!(wynik.godziny || []).length) {
+            opcje = '<option value="">— brak wolnych godzin tego dnia —</option>';
+          }
+          selGodzina.innerHTML = opcje;
+          if (biezaca) selGodzina.value = biezaca;
+        })
+        .catch(function () {});
+    }
+
+    if (selPrzedmiot) selPrzedmiot.addEventListener('change', odswiezKorepetytorow);
+    if (selPoziom) selPoziom.addEventListener('change', odswiezKorepetytorow);
+    selKorepetytor.addEventListener('change', odswiezGodziny);
+    selData.addEventListener('change', odswiezGodziny);
+    // przy pierwszym załadowaniu zbuduj mapę id korepetytorów dla aktualnego przedmiotu/poziomu
+    if (selPrzedmiot && selPrzedmiot.value && selPoziom && selPoziom.value) {
+      odswiezKorepetytorow();
+    }
+  })();
+</script>
 
 <script>
   // dynamiczna lista korepetytorów dla dodatkowego przedmiotu

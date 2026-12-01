@@ -33,7 +33,7 @@ def _uczen(**kw):
 def _lekcja_odbyta(uczen, kiedy, odwolana=False, odbyla=True):
     lekcja = Lekcja.objects.create(uczen=uczen, data=kiedy, odwolana=odwolana)
     if odbyla is not None:
-        OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=odbyla)
+        OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=odbyla, temat='Lekcja testowa' if odbyla else '')
     return lekcja
 
 

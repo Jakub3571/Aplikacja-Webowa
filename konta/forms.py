@@ -123,7 +123,7 @@ class FormularzUcznia(forms.ModelForm):
         model = Uczen
         fields = [
             'przedmiot', 'poziom',
-            'imie_ucznia', 'nazwisko_rodzica', 'rodzic',
+            'imie_ucznia', 'nazwisko_rodzica', 'rodzic', 'szkola',
             'telefon_glowny', 'email_glowny',
             'telefon_dodatkowy', 'email_dodatkowy',
             'korepetytor', 'notatka_od_rodzica',
@@ -135,6 +135,7 @@ class FormularzUcznia(forms.ModelForm):
             'imie_ucznia': 'Samo imię ucznia',
             'nazwisko_rodzica': 'Nazwisko rodzica (uczeń nosi nazwisko rodzica)',
             'rodzic': 'Imię i nazwisko rodzica do kontaktu',
+            'szkola': 'Np. „SP 12 w Warszawie” — opcjonalnie',
             'telefon_glowny': 'Główny numer do kontaktu z rodzicem — opcjonalny; brak wpisz jako "-"',
             'email_glowny': 'Główny adres e-mail do kontaktu — opcjonalny; brak wpisz jako "-"',
             'telefon_dodatkowy': 'Zapasowy numer telefonu',
@@ -151,8 +152,9 @@ class FormularzUcznia(forms.ModelForm):
         # w kalendarzu tylko dzień dzisiejszy i przyszłe (przeszłe są wyszarzone i blokowane)
         self.fields['data_pierwszej_lekcji'].widget.attrs['min'] = date.today().isoformat()
         # przy GET: godzina to sam placeholder (JS wypełni po wyborze daty/przedmiotu/poziomu);
-        # przy POST: pełna siatka 5-min — dostępność i tak pilnuje widok (nauczyciel_wolny_o)
-        if not self.is_bound:
+        # przy POST: pełna siatka 5-min — dostępność i tak pilnuje widok (nauczyciel_wolny_o).
+        # W EDYCJI (instance) zostawiamy pełną siatkę, żeby pokazać aktualną godzinę ucznia.
+        if not self.is_bound and not (self.instance and self.instance.pk):
             self.fields['godzina_pierwszej_lekcji'].choices = [('', '— najpierw data, przedmiot i poziom —')]
         nauczyciele = Nauczyciel.objects.none()
         if przedmiot:
@@ -182,18 +184,26 @@ class FormularzUcznia(forms.ModelForm):
         for nazwa, pole in self.fields.items():
             pole.required = True
             pole.widget.attrs['required'] = True
-        # pola "na zapas" i notatka są opcjonalne — bez nich też można dodać ucznia
-        for opcjonalne in ('telefon_glowny', 'email_glowny', 'telefon_dodatkowy', 'email_dodatkowy', 'notatka_od_rodzica'):
+        # pola "na zapas", szkoła i notatka są opcjonalne — bez nich też można dodać ucznia
+        for opcjonalne in ('telefon_glowny', 'email_glowny', 'telefon_dodatkowy', 'email_dodatkowy', 'notatka_od_rodzica', 'szkola'):
             if opcjonalne in self.fields:
                 self.fields[opcjonalne].required = False
                 self.fields[opcjonalne].widget.attrs.pop('required', None)
-        # e-mail główny przyjmuje też "-" (brak adresu) — wtedy pomijamy walidację formatu
+        # w EDYCJI ucznia data i godzina 1. lekcji nie są wymagane — zostają bez zmian,
+        # gdy ich nie podamy (zmiana tylko np. telefonu nie wymaga przepisywania terminu)
+        if self.instance and self.instance.pk:
+            for pola_terminu in ('data_pierwszej_lekcji', 'godzina_pierwszej_lekcji'):
+                self.fields[pola_terminu].required = False
+                self.fields[pola_terminu].widget.attrs.pop('required', None)
+        # e-mail główny przyjmuje też "-" (brak adresu) — wtedy pomijamy walidację formatu;
+        # TextInput (nie type=email), żeby przeglądarka nie blokowała znaku „-”
         pole_email = self.fields['email_glowny']
         self.fields['email_glowny'] = EmailOpcjonalnyField(
             label=pole_email.label,
             required=False,
             help_text=pole_email.help_text,
             error_messages={'invalid': 'Wpisz poprawny adres e-mail.'},
+            widget=forms.TextInput(),
         )
         # przełącznik automatycznej wysyłki ma zostać opcjonalny (odznaczony = nie wysyłaj)
         self.fields['auto_wyslij_meet'].required = False

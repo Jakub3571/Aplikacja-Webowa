@@ -3,7 +3,7 @@
     <p><a class="przycisk-maly" href="{% url 'import_bankowy' %}">⇪ Import z banku (CSV)</a></p>
     <section class="karta">
         <h2>Przeterminowane płatności</h2>
-        <p class="podpowiedz">Uczniowie, którym minął termin płatności, a saldo jest na minusie. Kliknięcie ucznia otwiera kartę płatności.</p>
+        <p class="podpowiedz">Uczniowie, którym minął termin płatności, a saldo jest dodatnie (uczeń winien). Kliknięcie ucznia otwiera kartę płatności. Jedynym źródłem prawdy o płatnościach jest <strong>saldo</strong> na karcie ucznia.</p>
         {% if przeterminowane %}
         <div class="tabela-wrapper">
             <table class="tabela tabela-siata" id="tabela-przeterminowane" data-szukanie="wylaczone">
@@ -44,115 +44,30 @@
     </section>
     {% endif %}
     <section class="karta">
-        <h2>Płatności — zajęcia cykliczne</h2>
+        <h2>Wszyscy uczniowie — saldo</h2>
+        <p class="podpowiedz">Saldo = należności − wpłaty (liczone na bieżąco). Saldo dodatnie = uczeń winien, 0 = opłacony, ujemne = nadpłata. Kliknięcie ucznia otwiera kartę płatności (wpłaty, należności, ustawienia).</p>
         <div class="pole-szukania" style="margin-bottom: 1rem">
-            <input
-                type="text"
-                class="szukaj-tabela"
-                data-tabela="tabela-platnosci-cykliczni"
-                placeholder="Szukaj ucznia lub korepetytora..."
-            />
+            <input type="text" class="szukaj-tabela" data-tabela="tabela-wszyscy-saldo" placeholder="Szukaj ucznia lub korepetytora..." />
         </div>
-        {% if uczniowie_cykliczni %}
+        {% if wszyscy_uczniowie %}
         <div class="tabela-wrapper">
-            <table class="tabela tabela-siata" id="tabela-platnosci-cykliczni">
+            <table class="tabela tabela-siata" id="tabela-wszyscy-saldo">
                 <thead>
                     <tr>
-                        <th></th>
                         <th>Uczeń</th>
-                        <th>korepetytora</th>
-                        <th>Wpisał</th>
+                        <th>Korepetytor</th>
+                        <th>Kto umówił</th>
                         <th>1. lekcja</th>
                         <th>Lekcje cykliczne</th>
+                        <th>Saldo</th>
                         <th>Status</th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for uczen in uczniowie_cykliczni %}
+                    {% for uczen in wszyscy_uczniowie %}
                     <tr>
-                        <td>
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="oznacz_zaplacone" value="1" />
-                                <button type="submit" class="przycisk-zaplac">Zapłacone</button>
-                            </form>
-                        </td>
-                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
-                        <td>{{ uczen.korepetytor }}</td>
-                        <td>{{ uczen.kto_umowil }}</td>
-                        <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
-                                                <td>
-                            {% if uczen.lekcje_dane %}
-                            <div class="mini-kal" data-lekcje='{{ uczen.lekcje_json }}'>
-                                <button type="button" class="mini-strz" data-krok="-1" title="Poprzedni miesiąc">‹</button>
-                                <strong class="mini-miesiac"></strong>
-                                <button type="button" class="mini-strz" data-krok="1" title="Następny miesiąc">›</button>
-                                <div class="mini-terminy podpowiedz">{{ uczen.lekcje_cykliczne_tekst }}</div>
-                            </div>
-                            {% else %}—{% endif %}
-                        </td>
-                        <td><span class="status-niezaplacone">❌ niezapłacone</span></td>
-                        <td>
-                            {% if czy_szef %}
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="usun_ucznia" value="1" />
-                                <button type="submit" class="przycisk-usun">Usuń</button>
-                            </form>
-                            {% else %}
-                            <span class="podpowiedz">tylko szef</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p>Brak nieopłaconych uczniów z zajęciami cyklicznymi.</p>
-        {% endif %}
-        </section>
-
-    <section class="karta">
-        <h2>Płatności — pojedyncza 1. lekcja</h2>
-        <div class="pole-szukania" style="margin-bottom: 1rem">
-            <input
-                type="text"
-                class="szukaj-tabela"
-                data-tabela="tabela-platnosci-pojedynczy"
-                placeholder="Szukaj ucznia lub korepetytora..."
-            />
-        </div>
-        {% if uczniowie_pojedynczy %}
-        <div class="tabela-wrapper">
-            <table class="tabela tabela-siata" id="tabela-platnosci-pojedynczy">
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th>Uczeń</th>
-                        <th>Nauczyciel</th>
-                        <th>Wpisał</th>
-                        <th>1. lekcja</th>
-                        <th>Lekcje cykliczne</th>
-                        <th>Status</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for uczen in uczniowie_pojedynczy %}
-                    <tr>
-                        <td>
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="oznacz_zaplacone" value="1" />
-                                <button type="submit" class="przycisk-zaplac">Zapłacone</button>
-                            </form>
-                        </td>
-                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
+                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a></td>
                         <td>{{ uczen.korepetytor }}</td>
                         <td>{{ uczen.kto_umowil }}</td>
                         <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
@@ -166,14 +81,19 @@
                             </div>
                             {% else %}—{% endif %}
                         </td>
-                        <td><span class="status-niezaplacone">❌ niezapłacone</span></td>
+                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł</strong>{% else %}{{ uczen.saldo }} zł{% endif %}</td>
+                        <td>
+                            {% if uczen.zawieszona %}<span class="licznik">zawieszony</span>
+                            {% elif uczen.saldo > 0 %}<span class="status-niezaplacone">❌ winien</span>
+                            {% else %}<span class="status-zaplacone">✅ opłacony</span>{% endif %}
+                        </td>
                         <td>
                             {% if czy_szef %}
                             <form method="post">
                                 {% csrf_token %}
                                 <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
                                 <input type="hidden" name="usun_ucznia" value="1" />
-                                <button type="submit" class="przycisk-usun">Usuń</button>
+                                <button type="submit" class="przycisk-usun" title="Uczeń bez lekcji/wpłat — kasuje na zawsze; z lekcjami lub wpłatami — trafia do Archiwum">Usuń</button>
                             </form>
                             {% else %}
                             <span class="podpowiedz">tylko szef</span>
@@ -185,7 +105,7 @@
             </table>
         </div>
         {% else %}
-        <p class="podtytul">Brak nieopłaconych uczniów z pojedynczą lekcją.</p>
+        <p class="podtytul">Brak aktywnych uczniów.</p>
         {% endif %}
     </section>
 </div>
@@ -194,9 +114,9 @@
     <section class="karta">
         <h2>Rozliczenia</h2>
         <div class="tydzien-nawigacja" style="margin-bottom:.5rem;">
-            <a class="strzalka" href="?rok={{ roz_poprz.0 }}&miesiac={{ roz_poprz.1 }}" title="Poprzedni miesiąc">&larr;</a>
+            <a class="strzalka" href="?rok={{ roz_poprz.0 }}&miesiac={{ roz_poprz.1 }}" title="Poprzedni miesiąc">←</a>
             <strong>{{ roz_miesiac_nazwa }} {{ roz_rok }}</strong>
-            <a class="strzalka" href="?rok={{ roz_nast.0 }}&miesiac={{ roz_nast.1 }}" title="Następny miesiąc">&rarr;</a>
+            <a class="strzalka" href="?rok={{ roz_nast.0 }}&miesiac={{ roz_nast.1 }}" title="Następny miesiąc">→</a>
         </div>
         <p style="margin-bottom:.5rem;">
             <a class="przycisk-maly" href="{% url 'raport_rozliczen' %}?rok={{ roz_rok }}&miesiac={{ roz_miesiac }}&pobierz=1">⇩ Pobierz raport za {{ roz_miesiac_nazwa }} {{ roz_rok }} (CSV)</a>
@@ -208,7 +128,7 @@
             <label>E-mail księgowej <input type="email" name="email_ksiegowej" required size="24" placeholder="ksiegowa@firma.pl" /></label>
             <button type="submit" name="wyslij" value="1" class="przycisk-maly">Wyślij raport za ten miesiąc e-mailem</button>
         </form>
-        <p class="podpowiedz" style="margin-bottom:1rem;">Do wypłaty liczą się tylko lekcje <strong>z feedbackiem korepetytora</strong> (odbyte, nieodwołane), w wybranym miesiącu, u opłaconych uczniów.</p>
+        <p class="podpowiedz" style="margin-bottom:1rem;">Do wypłaty liczą się lekcje <strong>z feedbackiem korepetytora</strong> (odbyte, nieodwołane) w wybranym miesiącu — <strong>niezależnie od tego, czy rodzic zapłacił</strong> (korepetytor dostaje za odbytą lekcję).</p>
         <div class="pole-szukania" style="margin-bottom: 1rem">
             <input
                 type="text"
@@ -224,8 +144,7 @@
                     <tr>
                         <th>Nauczyciel</th>
                         <th>Uczniowie</th>
-                        <th>Zapłacone zajęcia</th>
-                        <th>Odbytych lekcji</th>
+                        <th>Odbytych lekcji (z feedbackiem)</th>
                         <th>Stawka</th>
                         <th>Do wypłaty</th>
                     </tr>
@@ -237,7 +156,6 @@
                             {{ pozycja.nauczyciel.imie }} {{ pozycja.nauczyciel.nazwisko }}
                         </td>
                         <td>{{ pozycja.liczba_uczniow }}</td>
-                        <td>{{ pozycja.liczba_zaplaconych }}</td>
                         <td>{{ pozycja.liczba_odbytych }}</td>
                         <td>
                             {% for p in pozycja.nauczyciel.przedmioty.all %}{{ p.przedmiot }} ({{ p.poziom }}):
@@ -260,10 +178,9 @@
     <section class="karta">
         <h2>Rozliczenia pracowników (osób umawiających)</h2>
         <p class="podpowiedz">
-            Licznik odbytych lekcji (z feedbackiem) uczniów, których dany pracownik wpisał, w wybranym miesiącu.
             Prowizja za miesiąc: <strong>{{ stawki_prowizji.prowizja_pierwsza_lekcja }} zł</strong> za każdego ucznia
-            z odbytą 1. lekcją w tym miesiącu + <strong>{{ stawki_prowizji.prowizja_fanpage }} zł</strong> za każdego
-            przerzuconego na fanpage (stawki zmienia szef w zakładce „Ustawienia").
+            z odbytą 1. lekcją <strong>z feedbackiem korepetytora</strong> w tym miesiącu + <strong>{{ stawki_prowizji.prowizja_fanpage }} zł</strong> za każdego
+            przerzuconego na fanpage (stawki zmienia szef w zakładce „Ustawienia”).
         </p>
         {% if rozliczenia_pracownikow %}
         <div class="tabela-wrapper">
@@ -272,9 +189,8 @@
                     <tr>
                         <th>Pracownik</th>
                         <th>Uczniowie</th>
-                        <th>Zapłacone zajęcia</th>
-                        <th>Odbytych lekcji</th>
-                        <th>Nowi z 1. lekcją</th>
+                        <th>Odbytych lekcji (z feedbackiem)</th>
+                        <th>Nowi z 1. lekcją (z feedbackiem)</th>
                         <th>Fanpage</th>
                         <th>Prowizja</th>
                         <th>Nauczyciele jego uczniów</th>
@@ -285,7 +201,6 @@
                     <tr>
                         <td>{{ pozycja.pracownik.username }}{% if pozycja.pracownik.first_name %} ({{ pozycja.pracownik.first_name }} {{ pozycja.pracownik.last_name }}){% endif %}</td>
                         <td>{{ pozycja.liczba_uczniow }}</td>
-                        <td>{{ pozycja.liczba_zaplaconych }}</td>
                         <td>{{ pozycja.liczba_odbytych }}</td>
                         <td>{{ pozycja.nowi_lekcja }}</td>
                         <td>{{ pozycja.nowi_fanpage }}</td>
@@ -305,174 +220,9 @@
 </div>
 
 <div class="platnosci-uklad">
-    <section class="karta">
-        <h2>Zapłacone — zajęcia cykliczne</h2>
-        <div class="pole-szukania" style="margin-bottom: 1rem">
-            <input
-                type="text"
-                class="szukaj-tabela"
-                data-tabela="tabela-platnosci-zaplacone-cykliczni"
-                placeholder="Szukaj ucznia lub korepetytora..."
-            />
-        </div>
-        {% if zaplaconi_cykliczni %}
-        <div class="tabela-wrapper">
-            <table class="tabela tabela-siata" id="tabela-platnosci-zaplacone-cykliczni">
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th>Uczeń</th>
-                        <th>Nauczyciel</th>
-                        <th>1. lekcja</th>
-                        <th>Lekcje cykliczne</th>
-                        <th>Status</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for uczen in zaplaconi_cykliczni %}
-                    <tr>
-                        <td>
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="odznacz_zaplacone" value="1" />
-                                <button type="submit" class="przycisk-usun">Cofnij</button>
-                            </form>
-                        </td>
-                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
-                                                <td>{{ uczen.korepetytor }}</td>
-                        <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
-                                                <td>
-                            {% if uczen.lekcje_dane %}
-                            <div class="mini-kal" data-lekcje='{{ uczen.lekcje_json }}'>
-                                <button type="button" class="mini-strz" data-krok="-1" title="Poprzedni miesiąc">‹</button>
-                                <strong class="mini-miesiac"></strong>
-                                <button type="button" class="mini-strz" data-krok="1" title="Następny miesiąc">›</button>
-                                <div class="mini-terminy podpowiedz">{{ uczen.lekcje_cykliczne_tekst }}</div>
-                            </div>
-                            {% else %}—{% endif %}
-                        </td>
-                        <td><span class="status-zaplacone">✅ zapłacone</span></td>
-                        <td>
-                            {% if czy_szef %}
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="usun_ucznia" value="1" />
-                                <button type="submit" class="przycisk-usun">Usuń</button>
-                            </form>
-                            {% else %}
-                            <span class="podpowiedz">tylko szef</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p class="podtytul">
-            Brak opłaconych uczniów z zajęciami cyklicznymi.
-        </p>
-        {% endif %}
-        </section>
-
-    <section class="karta">
-        <h2>Zapłacone — pojedyncza 1. lekcja</h2>
-        <div class="pole-szukania" style="margin-bottom: 1rem">
-            <input
-                type="text"
-                class="szukaj-tabela"
-                data-tabela="tabela-platnosci-zaplacone-pojedynczy"
-                placeholder="Szukaj ucznia lub korepetytora..."
-            />
-        </div>
-        {% if zaplaconi_pojedynczy %}
-        <div class="tabela-wrapper">
-            <table class="tabela tabela-siata" id="tabela-platnosci-zaplacone-pojedynczy">
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th>Uczeń</th>
-                        <th>Nauczyciel</th>
-                        <th>1. lekcja</th>
-                        <th>Lekcje cykliczne</th>
-                        <th>Status</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for uczen in zaplaconi_pojedynczy %}
-                    <tr>
-                        <td>
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="odznacz_zaplacone" value="1" />
-                                <button type="submit" class="przycisk-usun">Cofnij</button>
-                            </form>
-                        </td>
-                        <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
-                        <td>{{ uczen.korepetytor }}</td>
-                        <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
-                        <td>
-                            {% if uczen.lekcje_dane %}
-                            <div class="mini-kal" data-lekcje='{{ uczen.lekcje_json }}'>
-                                <button type="button" class="mini-strz" data-krok="-1" title="Poprzedni miesiąc">‹</button>
-                                <strong class="mini-miesiac"></strong>
-                                <button type="button" class="mini-strz" data-krok="1" title="Następny miesiąc">›</button>
-                                <div class="mini-terminy podpowiedz">{{ uczen.lekcje_cykliczne_tekst }}</div>
-                            </div>
-                            {% else %}—{% endif %}
-                        </td>
-                        <td><span class="status-zaplacone">✅ zapłacone</span></td>
-                        <td>
-                            {% if czy_szef %}
-                            <form method="post">
-                                {% csrf_token %}
-                                <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="usun_ucznia" value="1" />
-                                <button type="submit" class="przycisk-usun">Usuń</button>
-                            </form>
-                            {% else %}
-                            <span class="podpowiedz">tylko szef</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p class="podtytul">Brak opłaconych uczniów z pojedynczą lekcją.</p>
-        {% endif %}
-    </section>
-
 <section class="karta">
-    <h2>Wyślij raport</h2>
-    {% if zaplaconi %}
-    <p class="podtytul">
-        Raport obejmie tylko płatności z kafelka „Zapłacone”. Po wysłaniu (lub pobraniu pliku)
-        znikną one z kafelka „Zapłacone” i trafią do <strong>„Historii płatności”</strong> na dole
-        tej zakładki — <strong>nie wrócą</strong> do tabeli nieopłaconych.
-    </p>
-    <form method="post" class="formularz">
-        {% csrf_token %}
-        <input type="hidden" name="wyslij_raport" value="1" />
-        <label for="id_email_raportu">Email odbiorcy raportu</label>
-        <input type="email" name="email_raportu" id="id_email_raportu" required />
-        <button type="submit">Wyślij raport e-mailem</button>
-        <a class="przycisk-kalendarz" href="{% url 'pobierz_raport' %}">⬇ Pobierz raport jako plik HTML (tabela z siatką)</a>
-    </form>
-    {% else %}
-    <p class="podtytul">Brak zapłaconych płatności — nie ma czego wysyłać.</p>
-    {% endif %}
-</section>
-
-<section class="karta">
-    <h2>Historia płatności (lekcje z przeszłości)</h2>
-    <p class="podtytul">Wszystkie opłacone pozycje, które trafiły do wysłanych/pobranych raportów. Nie wracają już do tabeli nieopłaconych.</p>
+    <h2>Historia płatności</h2>
+    <p class="podtytul">Uczniowie rozliczeni w wysłanych raportach płatności (nie wracają już do listy aktywnych).</p>
     {% if historia %}
     <div class="tabela-wrapper">
         <table class="tabela tabela-siata" id="tabela-platnosci-historia">
@@ -480,7 +230,7 @@
                 <tr>
                     <th>Uczeń</th>
                     <th>Przedmiot</th>
-                                        <th>Nauczyciel</th>
+                    <th>Nauczyciel</th>
                     <th>1. lekcja</th>
                     <th>Lekcje cykliczne</th>
                     <th>Rozliczono w raporcie</th>
@@ -491,18 +241,18 @@
                 <tr>
                     <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a>{% if uczen.saldo > 0 %} <strong style="color:#b00">(winien {{ uczen.saldo }} zł)</strong>{% endif %}</td>
                     <td>{{ uczen.przedmiot }}</td>
-                                        <td>{{ uczen.korepetytor }}</td>
+                    <td>{{ uczen.korepetytor }}</td>
                     <td>{{ uczen.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>
-                                            <td>
-                            {% if uczen.lekcje_dane %}
-                            <div class="mini-kal" data-lekcje='{{ uczen.lekcje_json }}'>
-                                <button type="button" class="mini-strz" data-krok="-1" title="Poprzedni miesiąc">‹</button>
-                                <strong class="mini-miesiac"></strong>
-                                <button type="button" class="mini-strz" data-krok="1" title="Następny miesiąc">›</button>
-                                <div class="mini-terminy podpowiedz">{{ uczen.lekcje_cykliczne_tekst }}</div>
-                            </div>
-                            {% else %}—{% endif %}
-                        </td>
+                    <td>
+                        {% if uczen.lekcje_dane %}
+                        <div class="mini-kal" data-lekcje='{{ uczen.lekcje_json }}'>
+                            <button type="button" class="mini-strz" data-krok="-1" title="Poprzedni miesiąc">‹</button>
+                            <strong class="mini-miesiac"></strong>
+                            <button type="button" class="mini-strz" data-krok="1" title="Następny miesiąc">›</button>
+                            <div class="mini-terminy podpowiedz">{{ uczen.lekcje_cykliczne_tekst }}</div>
+                        </div>
+                        {% else %}—{% endif %}
+                    </td>
                     <td>{{ uczen.rozliczono_kiedy|date:"d.m.Y H:i" }}</td>
                 </tr>
                 {% endfor %}
@@ -542,7 +292,7 @@
 </div>
 
 <script>
-  // mini-kalendarz miesięczny w kolumnie "Lekcje cykliczne" (Płatności):
+  // mini-kalendarz miesięczny w kolumnie „Lekcje cykliczne”:
   // strzałki ‹ › przesuwają miesiące między pierwszym a ostatnim miesiącem z lekcjami
   (function () {
     var miesiace = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -572,6 +322,23 @@
       strzL.addEventListener('click', function () { if (biezacy > minK) pokaz(biezacy - 1); });
       strzP.addEventListener('click', function () { if (biezacy < maxK) pokaz(biezacy + 1); });
       pokaz(minK);
+    });
+  })();
+</script>
+
+<script>
+  // filtrowanie tabel na stronie (szukaj w tabelach)
+  (function () {
+    document.querySelectorAll('.szukaj-tabela').forEach(function (pole) {
+      pole.addEventListener('input', function () {
+        var fraza = pole.value.trim().toLowerCase();
+        var tabela = document.getElementById(pole.dataset.tabela);
+        if (!tabela) return;
+        tabela.querySelectorAll('tbody tr').forEach(function (wiersz) {
+          var tekst = wiersz.textContent.toLowerCase();
+          wiersz.style.display = tekst.indexOf(fraza) !== -1 ? '' : 'none';
+        });
+      });
     });
   })();
 </script>

@@ -134,6 +134,9 @@
             {% if moze_akcje %}
             {% for pole, etykieta_cb, wartosc in w.checkboxy %}
             <td>
+              {% if pole == 'na_fanpage' and not czy_szef %}
+              <button type="button" class="cb {% if wartosc %}cb-on{% endif %}" disabled title="przerzucony na fanpage — zaznacza tylko szef">{% if wartosc %}☑{% else %}☐{% endif %}</button>
+              {% else %}
               <form method="post" class="cb-form">
                 {% csrf_token %}
                 <input type="hidden" name="akcja" value="checkbox">
@@ -142,6 +145,7 @@
                 <input type="hidden" name="wartosc" value="{% if wartosc %}0{% else %}1{% endif %}">
                 <button type="submit" class="cb {% if wartosc %}cb-on{% endif %}" title="{{ etykieta_cb }}">{% if wartosc %}☑{% else %}☐{% endif %}</button>
               </form>
+              {% endif %}
             </td>
             {% endfor %}
             <td>
@@ -161,7 +165,7 @@
                 <input type="hidden" name="uczen_id" value="{{ w.uczen.id }}">
                 <input type="date" name="data" min="{{ dzisiaj }}" required>
                 <select name="korepetytor">
-                  {% for k in korepetytorzy_aktywni %}
+                  {% for k in w.korepetytorzy %}
                   <option value="{{ k }}" {% if k == w.uczen.korepetytor %}selected{% endif %}>{{ k }}</option>
                   {% endfor %}
                 </select>
@@ -208,7 +212,7 @@
                 <input type="hidden" name="lekcja_id" value="{{ w.lekcja.id }}">
                 <input type="date" name="data" min="{{ dzisiaj }}" required>
                 <select name="korepetytor">
-                  {% for k in korepetytorzy_aktywni %}
+                  {% for k in w.korepetytorzy %}
                   <option value="{{ k }}" {% if k == w.uczen.korepetytor %}selected{% endif %}>{{ k }}</option>
                   {% endfor %}
                 </select>

@@ -53,7 +53,7 @@ class NaDzisTests(TestCase):
     def test_na_dzis_bez_fanpage_ponad_48h(self):
         u = _uczen(umowil=self.setter, na_fanpage=False)
         lekcja = Lekcja.objects.create(uczen=u, data=timezone.now() - timedelta(hours=72))
-        OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=True)
+        OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=True, temat='x')
         r = self.client.get('/pulpit/')
         self.assertContains(r, 'bez fanpage > 48 h (1)')
         self.assertContains(r, 'Kasia Nowak')

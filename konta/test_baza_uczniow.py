@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 from django.test import TestCase
 from django.utils import timezone
 
-from konta.models import Dostepnosc, Lekcja, Nauczyciel, Pracownik, PrzedmiotNauczyciela, Uczen
+from konta.models import Dostepnosc, Lekcja, Nauczyciel, OcenaLekcji, Pracownik, PrzedmiotNauczyciela, Uczen
 from konta.test_logowanie import TestCaseZamrozonaData
 from konta.views import _podejrzane_kontakt
 
@@ -110,8 +110,14 @@ class BazaUczniowTests(TestCase):
         Uczen.objects.filter(pk=self.archiwum.pk).update(
             dodano=timezone.make_aware(datetime(dzis.year - 1, 1, 5, 10, 0))
         )
-        Lekcja.objects.create(uczen=self.kasia, data=timezone.now() - timedelta(days=1))
-        Lekcja.objects.create(uczen=self.kasia, data=timezone.now() - timedelta(days=2), odwolana=True)
+        teraz = timezone.now()
+        # lekcja w bieżącym miesiącu i w przeszłości (odporne na zmianę miesiąca)
+        kiedy = teraz.replace(day=1, hour=10, minute=0, second=0, microsecond=0)
+        if kiedy >= teraz:
+            kiedy = teraz - timedelta(hours=1)
+        l1 = Lekcja.objects.create(uczen=self.kasia, data=kiedy)
+        OcenaLekcji.objects.create(lekcja=l1, odbyla_sie=True, temat='x')
+        Lekcja.objects.create(uczen=self.kasia, data=kiedy - timedelta(days=1), odwolana=True)
         self.client.force_login(self.admin)
         r = self.client.get('/baza-uczniow/')
         stats = {s['nazwa']: s for s in r.context['statystyki']}

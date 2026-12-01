@@ -378,6 +378,14 @@ class HistoriaZmian(models.Model):
         ('zmiana_fanpage', 'zmiana statusu fanpage'),
         ('zmiana_ustawien', 'zmiana ustawień (stawki prowizji)'),
         ('wyslano_raport_rozliczen', 'wysłanie raportu rozliczeń'),
+        ('dodano_ucznia', 'dodanie ucznia'),
+        ('dodano_uzytkownika', 'dodanie użytkownika panelu'),
+        ('feedback_lekcji', 'feedback po lekcji (formularz korepetytora)'),
+        ('lekcja_odbyla_setter', 'potwierdzenie „odbyła się” przez settera'),
+        ('checkbox_lekcji', 'zmiana checkboxa przy lekcji'),
+        ('przywrocono_lekcje', 'przywrócenie lekcji'),
+        ('przesunieto_lekcje', 'przesunięcie lekcji'),
+        ('cofnieto_wplate', 'cofnięcie wpłaty'),
     )
 
     kto = models.ForeignKey(

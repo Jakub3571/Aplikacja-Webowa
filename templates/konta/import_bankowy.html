@@ -23,7 +23,7 @@
       Wybierz ucznia — jedna osoba = cała kwota. Zaznacz <strong>kilku uczniów</strong> i wpisz części,
       żeby podzielić jedną wpłatę (rodzeństwo, np. „za Tomka i Janka Kowalskich”; części muszą sumować się
       do kwoty wpłaty). „Zapamiętaj nadawcę” — kolejne wpłaty od tego nadawcy dopasują się same.
-      Podświetona podpowiedź = znaleziono ucznia w tytule/nadawcy.
+      Gwiazdka ★ to tylko podpowiedź (znaleziono ucznia w tytule/nadawcy) — nic nie jest zaznaczone domyślnie, wybierz sam.
     </p>
     {% if wiersze %}
     <div class="tabela-wrapper">
@@ -44,7 +44,7 @@
             <td>
               <select name="uczniowie" multiple size="4" style="min-width: 12rem;">
                 {% for u in uczniowie %}
-                <option value="{{ u.id }}"{% if u.id in wiersz.sug %} selected{% endif %}>{{ u.imie_ucznia }} {{ u.nazwisko_rodzica }}{% if u.id in wiersz.sug %} ★{% endif %}</option>
+                <option value="{{ u.id }}">{{ u.imie_ucznia }} {{ u.nazwisko_rodzica }}{% if u.id in wiersz.sug %} ★{% endif %}</option>
                 {% endfor %}
               </select>
               <div style="margin-top:.25rem;">

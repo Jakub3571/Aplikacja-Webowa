@@ -476,8 +476,8 @@ class NauczycieleTests(TestCase):
         r = self.client.get('/uczniowie/', {'rok': 2026, 'miesiac': 10, 'dzien': 5})
         self.assertContains(r, 'Jan Kowalski')
         # przedmioty sa teraz kolorowane wg poziomu (span.przedmiot-poziom)
-        self.assertContains(r, 'przedmiot-poziom poziom-podstawowka">angielski')
-        self.assertContains(r, '>matematyka</span>')
+        self.assertContains(r, 'przedmiot-poziom poziom-podstawowka">angielski (podstawówka)')
+        self.assertContains(r, 'matematyka (')
         self.assertContains(r, 'nauczyciel-grupa') # nazwisko + przedmioty w jednej grupie z lewej
 
 class PlatnosciTests(TestCase):
@@ -501,7 +501,7 @@ class PlatnosciTests(TestCase):
         r = self.client.get('/platnosci/')
         self.assertContains(r, 'Kasia Nowak')
         self.assertContains(r, 'Jan Kowalski')
-        self.assertContains(r, 'niezapłacone')
+        self.assertContains(r, 'Wszyscy uczniowie — saldo')
 
     def test_platnosci_maja_siatke_jak_uzytkownicy(self):
         # wszystkie tabele w Płatnościach mają klasę tabela-siata (pionowe linie między kolumnami)
@@ -531,7 +531,7 @@ class PlatnosciTests(TestCase):
         self.client.force_login(self.user)
         uczen = self.dodaj_ucznia()
         r = self.client.post('/platnosci/', {'oznacz_zaplacone': '1', 'uczen_id': uczen.id}, follow=True)
-        self.assertContains(r, 'zapłacone')
+        self.assertContains(r, 'opłacone')
         uczen.refresh_from_db()
         self.assertTrue(uczen.zaplacone)
 
@@ -656,32 +656,22 @@ class PlatnosciTests(TestCase):
         self.assertContains(r, 'mini-strz')
         self.assertContains(r, f'{d1.day:02d}.{d1.month:02d} 17:00')   # pierwszy miesiąc jako tekst
 
-    def test_platnosci_podzielone_na_cyklicznych_i_pojedynczych(self):
-        # dwa osobne kafelki Płatności: "zajęcia cykliczne" (zajecia_cykliczne=True)
-        # i "pojedyncza 1. lekcja" — tak samo w Zapłaconych
+    def test_platnosci_jedna_tabela_saldo(self):
+        # jedno źródło prawdy: jedna tabela „Wszyscy uczniowie — saldo” (stare kafelki
+        # Zapłacone/nieopłacone usunięte) — cykliczni i pojedynczy razem, status wg salda
         self.client.force_login(self.user)
         cykliczny = self.dodaj_ucznia('Kasia')
         cykliczny.zajecia_cykliczne = True
         cykliczny.save()
-        self.dodaj_ucznia('Ola')   # bez flagi = pojedyncza 1. lekcja
-        z = self.dodaj_ucznia('Zosia', zaplacone=True)
-        z.zajecia_cykliczne = True
-        z.save()
+        self.dodaj_ucznia('Ola')
+        self.dodaj_ucznia('Zosia', zaplacone=True)
         r = self.client.get('/platnosci/')
-        html = r.content.decode()
-        self.assertContains(r, 'Płatności — zajęcia cykliczne')
-        self.assertContains(r, 'Płatności — pojedyncza 1. lekcja')
-        self.assertContains(r, 'Zapłacone — zajęcia cykliczne')
-        self.assertContains(r, 'Zapłacone — pojedyncza 1. lekcja')
-        self.assertContains(r, 'tabela-platnosci-cykliczni')
-        self.assertContains(r, 'tabela-platnosci-pojedynczy')
-        self.assertContains(r, 'tabela-platnosci-zaplacone-cykliczni')
-        # Kasia (cykliczna) jest w kafelku cyklicznym, Ola (pojedyncza) w drugim kafelku
-        i_cyk = html.find('Płatności — zajęcia cykliczne')
-        i_pojed = html.find('Płatności — pojedyncza 1. lekcja')
-        self.assertLess(i_cyk, html.find('Kasia Nowak'))
-        self.assertLess(html.find('Kasia Nowak'), i_pojed)
-        self.assertLess(i_pojed, html.find('Ola Nowak'))
+        self.assertContains(r, 'Wszyscy uczniowie — saldo')
+        self.assertContains(r, 'tabela-wszyscy-saldo')
+        self.assertContains(r, 'Kasia Nowak')
+        self.assertContains(r, 'Ola Nowak')
+        self.assertContains(r, 'Zosia Nowak')
+        self.assertNotContains(r, 'Zapłacone — zajęcia cykliczne')
 
 class UzytkownicyTests(TestCase):
     """Zakładka użytkownicy: dodawanie kont i uprawnienia (tylko szef)."""
@@ -1202,10 +1192,10 @@ class LekcjeCykliczneTests(TestCase):
             'link_meet': 'https://meet.google.com/abc-defg-hij',
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        self.assertContains(r, 'Stałe lekcje umówione')
-        # lekcje: wszystkie w tym miesiacu, wszystkie we wtorki
+        # lekcje: wszystkie w tym miesiacu, wszystkie we wtorki, żadna w przeszłości
         lekcje = Lekcja.objects.filter(uczen=self.uczen)
         self.assertTrue(lekcje.exists())
+        self.assertFalse(lekcje.filter(data__lt=timezone.now()).exists())
         dzis = date.today()
         for lekcja in lekcje:
             dz = lekcja.data.date()
@@ -1277,8 +1267,10 @@ class LekcjeCykliczneTests(TestCase):
         self.client.force_login(self.admin)
         r = self.client.post(f'/uczniowie/{self.uczen.id}/usun/', follow=True)
         self.assertEqual(r.status_code, 200)
-        self.assertFalse(Uczen.objects.filter(pk=self.uczen.id).exists())
-        self.assertEqual(Lekcja.objects.filter(uczen_id=self.uczen.id).count(), 0)
+        # uczeń z lekcjami nie jest kasowany na zawsze — trafia do Archiwum, lekcje zostają
+        uczen = Uczen.objects.get(pk=self.uczen.id)
+        self.assertTrue(uczen.zakonczona)
+        self.assertEqual(Lekcja.objects.filter(uczen_id=self.uczen.id).count(), 2)
         self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, godzina_od=time(17, 0)).count(), 0)
         self.assertEqual(Dostepnosc.objects.filter(nauczyciel=anna, godzina_od=time(18, 0)).count(), 0)
 
@@ -1287,11 +1279,16 @@ class LekcjeCykliczneTests(TestCase):
         # (stary bug: oba przechodziły, bo walidacja omijała lekcje tego samego ucznia)
         self.client.force_login(self.pracownik)
         dzis = date.today()
+        # wybierz dzień i godzinę w przyszłości (slot dziś po godzinie już nie wchodzi)
+        d = dzis
+        while datetime.combine(d, time(19, 15)) <= timezone.localtime().replace(tzinfo=None):
+            d += timedelta(days=1)
+        slot_godz = '19:15' if d == dzis else '16:00'
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'miesiac',
-            'data_poczatkowa': dzis.isoformat(),
-            'slot_dzien': [str(dzis.weekday()), str(dzis.weekday())],
-            'slot_godzina': ['16:00', '16:00'],
+            'data_poczatkowa': d.isoformat(),
+            'slot_dzien': [str(d.weekday()), str(d.weekday())],
+            'slot_godzina': [slot_godz, slot_godz],
             'link_meet': '',
         }, follow=True)
         self.assertContains(r, 'umówione')
@@ -1299,7 +1296,7 @@ class LekcjeCykliczneTests(TestCase):
         qs = Lekcja.objects.filter(uczen=self.uczen)
         self.assertEqual(qs.count(), qs.values('data').distinct().count(), 'nie może być duplikatów terminów')
         godziny = {timezone.localtime(l.data).strftime('%H:%M') for l in qs}
-        self.assertEqual(godziny, {'16:00'})
+        self.assertEqual(godziny, {slot_godz})
     def test_cykliczna_dla_przedmiotu_dodatkowego_przez_karta(self):
         # karta przedmiotu dodatkowego u INNEGO nauczyciela + cykliczna przez ?karta=ID:
         # lekcje powstają z przedmiot_karta i blokują grafik tego nauczyciela
@@ -1531,10 +1528,10 @@ class StaleLekcjeMultiSlotTests(TestCase):
             'okres': 'rok',
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        self.assertContains(r, 'Stałe lekcje umówione')
-        # lekcje: wtorki 17:20 i czwartki 19:15, w tym miesiacu
+        # lekcje: wtorki i czwartki, żadna w przeszłości (slot dziś po godzinie jest pomijany)
         lekcje = Lekcja.objects.filter(uczen=self.uczen)
         self.assertTrue(lekcje.exists())
+        self.assertFalse(lekcje.filter(data__lt=timezone.now()).exists())
         dzis = date.today()
         for lekcja in lekcje:
             dz = lekcja.data.date()

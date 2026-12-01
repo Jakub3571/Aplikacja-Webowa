@@ -8,11 +8,11 @@
       <h3>📖 Jak korzystać z kalendarza</h3>
       <ul>
         <li>Strzałkami <strong>← →</strong> na dole (pod dniami) zmieniasz tydzień.</li>
-        <li>Kliknij <strong>＋</strong> przy dniu → wpisz godziny „od — do” i przerwę po każdej lekcji (minimum <strong>5 min</strong>, możesz ustawić więcej: 10/15/30) → <strong>Zapisz</strong>. Możesz dodać kilka zakresów w jednym dniu. <strong>Koniec zakresu jest włączny</strong>: przy „do 20:00” lekcję można też umówić na 20:00.</li>
+        <li>Kliknij <strong>＋</strong> przy dniu → wpisz godziny „od — do” i przerwę po każdej lekcji (minimum <strong>5 min</strong>, możesz ustawić więcej: 10/15/30) → <strong>Zapisz</strong>. Możesz dodać kilka zakresów w jednym dniu.</li>
+        <li><strong>Zakres „od–do” to godziny ROZPOCZĘCIA lekcji</strong> — każda kolejna lekcja zaczyna się po 60 min + przerwa. Przykład: zakres 16:00–17:00 z przerwą 5 min daje dwie lekcje: 16:00 i 17:05 (koniec zajęć 18:05). Po zapisaniu zobaczysz, o której skończą się zajęcia w tym zakresie.</li>
 <li>Każdy dodany zakres jest <strong>od razu cykliczny: co tydzień aż do 31.08</strong> (koniec wakacji). Czerwonym <strong>✖</strong> usuwasz zakres tylko w tym dniu (w kolejnych tygodniach godziny zostają), a <strong>🗑</strong> obok cyklicznego zakresu usuwa <strong>cały cykl</strong> — ten dzień i wszystkie kolejne tygodnie.</li>
-        <li>Przy lekcji <strong>✖</strong> odwołujesz tylko to jedno zajęcie (cykl zostaje), a <strong>↔</strong> przesuwasz je na inny dzień tego samego tygodnia. Odwołane zajęcie widać przekreślone — można je <strong>↩</strong> przywrócić.</li>
-        <li>Przy dodawaniu ucznia (zakładka <strong>Uczniowie</strong>): wybierz przedmiot, poziom i datę — pokażą się wtedy wolne godziny korepetytorów na ten dzień, z uwzględnieniem ich przerw i już umówionych lekcji.</li>
-        <li><strong>Zajęcia cykliczne:</strong> wejdź na kartę ucznia i kliknij „Lekcja cykliczna” → wybierz dzień tygodnia i godzinę → lekcje wpiszą się automatycznie co tydzień, a korepetytor będzie miał te godziny zablokowane.</li>
+        <li>Przy lekcji <strong>✖</strong> zgłaszasz nam prośbę o odwołanie lekcji, a <strong>↔</strong> — prośbę o przesunięcie jej na inny dzień tego samego tygodnia. <strong>Lekcja zmieni się dopiero, gdy zatwierdzimy zgłoszenie</strong>.</li>
+        <li>Po lekcji kliknij <strong>✎ / FEEDBACK</strong> na pigulce lekcji i wypełnij formularz — czerwona pigulka oznacza lekcję, która minęła bez feedbacku.</li>
       </ul>
   </aside>
   <section class="karta tydzien-karta">
@@ -61,10 +61,10 @@
           <span class="zakres-pusty">wolny dzień</span>
           {% endif %}
           {% for lekcja in dzien.lekcje %}
-          <span class="zakres-pigulka pigulka-lekcja{% if lekcja.odwolana %} pigulka-odwolana{% endif %}">
+          <span class="zakres-pigulka pigulka-lekcja{% if lekcja.odwolana %} pigulka-odwolana{% endif %}{% if lekcja.bez_feedbacku %} pigulka-bez-feedbacku{% endif %}">
             📅 {{ lekcja.uczen }} · {{ lekcja.przedmiot }} · {{ lekcja.godzina }}–{{ lekcja.koniec }}{% if lekcja.odwolana %} (odwołana){% endif %}
                         {% if not lekcja.odwolana %}
-            <a class="lekcja-ocena" href="{% url 'ocena_lekcji' lekcja.id %}" title="Formularz po lekcji{% if lekcja.ma_ocene %} — wypełniony{% endif %}">✎{% if lekcja.ma_ocene %} ✅{% endif %}</a>
+            <a class="lekcja-ocena" href="{% url 'ocena_lekcji' lekcja.id %}" title="Formularz po lekcji{% if lekcja.ma_ocene %} — wypełniony{% endif %}">{% if lekcja.bez_feedbacku %}<strong>FEEDBACK</strong>{% else %}✎{% if lekcja.ma_ocene %} ✅{% endif %}{% endif %}</a>
             {% endif %}
             {% if lekcja.odwolana %}
             <button type="button" class="lekcja-przywroc" data-lekcja-id="{{ lekcja.id }}" title="Przywróć tylko to jedno zajęcie (cykl został)">↩</button>
@@ -135,7 +135,7 @@
 
     <div class="kalendarz-naglowek kalendarz-dol">
       <a class="strzalka" href="?rok={{ poprzedni_tydzien.year }}&miesiac={{ poprzedni_tydzien.month }}&dzien={{ poprzedni_tydzien.day }}">&larr;</a>
-      <h2>🗓 Mój tydzień: {{ poprzedni_tydzien|date:"d.m" }} – {{ nastepny_tydzien|date:"d.m.Y" }}</h2>
+      <h2>🗓 Mój tydzień: {{ tydzien_od|date:"d.m" }} – {{ tydzien_do|date:"d.m.Y" }}</h2>
       <a class="strzalka" href="?rok={{ nastepny_tydzien.year }}&miesiac={{ nastepny_tydzien.month }}&dzien={{ nastepny_tydzien.day }}">&rarr;</a>
     </div>
 
@@ -182,6 +182,7 @@
       var usunCykl = zdarzenie.target.closest('.zakres-usun-cykl');
       var odw = zdarzenie.target.closest('.lekcja-odwolaj');
       var przywroc = zdarzenie.target.closest('.lekcja-przywroc');
+      if (odw && !confirm('Zgłosić odwołanie tego zajęcia? Lekcja zmieni się dopiero po zatwierdzeniu przez koordynatora.')) return;
       if (odw || przywroc) {
         var przyciskL = odw || przywroc;
         var dO = new FormData();
@@ -262,6 +263,8 @@
           .then(function (odp) { return odp.json(); })
           .then(function (wynik) {
             if (wynik.blad) { komunikat.textContent = wynik.blad; return; }
+            // pokazujemy, jakie zajęcia wyjdą w zapisanym zakresie (np. „Ostatnia lekcja: 17:05–18:05”)
+            if (wynik.komunikat) komunikat.textContent = wynik.komunikat;
             var dane2 = new FormData();
             dane2.append('dzien', wiersz.dataset.dzien);
             dane2.append('akcja', 'zapisz_przerwe');
@@ -270,11 +273,12 @@
               method: 'POST',
               body: dane2,
               headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': tokenCsrf() },
-            });
+            }).then(function (wynik2) { return { k1: wynik, k2: wynik2 }; });
           })
-          .then(function (wynik2) {
-            if (wynik2 && wynik2.blad) { komunikat.textContent = wynik2.blad; return; }
-            odswiezStrone();
+          .then(function (pakiet) {
+            if (pakiet && pakiet.k2 && pakiet.k2.blad) { komunikat.textContent = pakiet.k2.blad; return; }
+            // chwilę widać komunikat z planem zajęć, potem przeładowanie strony
+            setTimeout(odswiezStrone, 3500);
           })
           .catch(function (blad) {
             komunikat.textContent = 'Nie udało się zapisać (błąd połączenia z serwerem). Odśwież stronę i spróbuj ponownie.';
