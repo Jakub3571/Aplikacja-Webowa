@@ -1102,9 +1102,8 @@ def edytuj_ucznia(request, uczen_id):
         # obecny korepetytor musi zostać na liście, nawet jeśli nauczyciel jest już nieaktywny
         if uczen.korepetytor and uczen.korepetytor not in [w for w, _ in form.fields['korepetytor'].choices]:
             form.fields['korepetytor'].choices += [(uczen.korepetytor, uczen.korepetytor)]
-            stary_korepetytor = uczen.korepetytor
+        stary_korepetytor = uczen.korepetytor
         if form.is_valid():
-            
             zapisany = form.save(commit=False)
             zapisany.pierwsza_lekcja = form.cleaned_data.get('pierwsza_lekcja') or uczen.pierwsza_lekcja
             zmienione = ', '.join(form.changed_data) or 'brak zmian'
