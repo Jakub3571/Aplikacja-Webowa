@@ -2173,7 +2173,6 @@ def kalendarz_dane(request, nauczyciel_id):
                       'dzien': timezone.localtime(lekcja.data).date().isoformat(),
                       'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekca.uczen)},
             )
-
         lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
         zaloguj_zmiane(
