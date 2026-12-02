@@ -1432,7 +1432,10 @@ def zakoncz_wspolprace(request, nauczyciel_id):
         imie = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
         messages.success(request, f'Zakończono współpracę z {imie} — korepetytor trafił do archiwum. Dane i godziny pozostają w bazie.')
         return redirect('archiwum')
-    return render(request, 'konta/zakoncz_wspolprace.html', {'nauczyciel': nauczyciel})
+    return render(request, 'konta/zakoncz_wspolprace.html', {
+        'nauczyciel': nauczyciel,
+        'przyszle_lekcje': przyszle_lekcje,
+    })
 
 
 @login_required
@@ -1470,11 +1473,14 @@ def edytuj_uzytkownika(request, user_id):
             return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
         try:
             stawka = Decimal(stawka_txt)
-            if stawka < 0:
+            if stawka <= 0:
                 raise ValueError
         except (InvalidOperation, ValueError):
-            messages.error(request, 'Stawka musi być liczbą (np. 100 lub 99,50).')
+            messages.error(request, 'Stawka musi być liczbą większą od 0 (np. 100 lub 99,50).')
             return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
+        istniejacy = PrzedmiotNauczyciela.objects.filter(
+             nauczyciel=nauczyciel, przedmiot=przedmiot, poziom=poziom,
+        ).first()
         _, stworzony = PrzedmiotNauczyciela.objects.update_or_create(
             nauczyciel=nauczyciel,
             przedmiot=przedmiot,
@@ -1483,6 +1489,10 @@ def edytuj_uzytkownika(request, user_id):
         )
         if stworzony:
             messages.success(request, f'Dodano przedmiot {przedmiot} ({poziom}) — stawka {stawka} zł.')
+        elif istniejacy is not None and istniejacy.stawka != stawka:
+            # ten sam przedmiot+poziom drugi raz zainhą stawką — ostrzegamy, że nadpisujemy
+            messages.warning(request, f'Przedmiot {przedmiot} ({poziom}) był już wpisany ze stawką {istniejacy.stawka} zł — nadpisano na {stawka} zł.')
+
         else:
             messages.success(request, f'Zaktualizowano stawkę: {przedmiot} ({poziom}) — {stawka} zł.')
         return redirect('edytuj_uzytkownika', user_id=uzytkownik.id)
@@ -1580,6 +1590,15 @@ def przelacz_konto(request, user_id):
     if uzytkownik.id == request.user.id:
         messages.error(request, 'Nie możesz wyłączyć konta samemu sobie.')
         return redirect('uzytkownicy')
+    # korepetytor z przyszłymi lekcjaf� — najpierw trzeba przepiąć uczniów do innego K
+    przyszle_lekcje = []
+    if uzytkownik.nauczyciel:
+        nazwa_n = f'{uzytkownik.nauczyciel.imie} {uzytkownik.nauczyciel.nazwisko}'.strip().lower()
+        przyszle_lekcje = [
+            l for l in Lekcja.objects.filter(data__gte=timezone.now(), odwolana=False).select_related('uczen')
+            if lekcja_jest_u_nauczyciela(l, nazwa_n)
+        ]
+
     if request.method == 'POST':
         uzytkownik.is_active = False
         uzytkownik.save(update_fields=['is_active'])
