@@ -2293,7 +2293,19 @@ def lekcje(request):
                                  and timezone.localtime(uczen.pierwsza_lekcja) == stary_termin)
                 lekcja_stara.data = data_lekcji
                 lekcja_stara.odwolana = False
-#__G21500__            Dostepnosc.objects.get_or_create(
+                lekcja_stara.save(update_fields=['data', 'odwolana'])
+                if byla_pierwsza:
+                    uczen.pierwsza_lekcja = data_lekcji
+                    uczen.save(update_fields=['pierwsza_lekcja'])
+                zaloguj_zmiane(
+                    request.user, 'przesunieto_lekcje',
+                       f'{uczen.imie_ucznia} {uczen.nazwv�6���&�G��6��(	B�V�6�'�W7V��I�F�V�3wonoo ponownie): '
+                    f'{stary_termin:%d.%m.%Y %H:%M} → {dzien:%d.%m.%Y} {etykieta}.', uczen,
+                )
+            else:
+                Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True)
+
+            Dostepnosc.objects.get_or_create(
                 nauczyciel=wybrany_nauczyciel, data_od=dzien, data_do=dzien,
                 godzina_od=godzina,
                 godzina_do=(datetime.combine(date(2000, 1, 1), godzina) + timedelta(minutes=GODZINA_LEKCJI)).time(),
@@ -2464,6 +2476,20 @@ def _ustawienia_prowizji():
     return ust
 
 
+def _zamknij_miesiac_prowizje(rok, miesiac):
+    """„Zam{ka” miesiąc: zapisuje bieżące stawki prowizji jako obowiązujące dla (rok, miesiac) —
+    późniejsza zmiana stawek w Ustawieniach nie zmienia już raportu za ten miesiąc."""
+    ust = _ustawienia_prowizji()
+    StawkiProwizjiMiesiaca.objects.get_or_create(
+        rok=rok, miesiac=miesiac,
+        defaults={
+            'prowizja_pierwsza_lekcja': ust.prowizja_pierwsza_lekcja,
+            'prowizja_fanpage': ust.prowizja_fanpage,
+        },
+    )
+
+
+
 def _odbyte_z_feedbackiem(qs):
     """Lekcje odbyte (nieodwołane) Z pełnym feedbackiem korepetytora — formularz musi mieć
     wpisany temat (sam przycisk „odbyła się” u settera NIE liczy się jako feedback)."""
@@ -2482,7 +2508,9 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
     kwota = stawka (przedmiot+poziom) × liczba takich lekcji.
     Setter: prowizja = (uczniowie z odbytą 1. lekcją Z FEEDBACKIEM w tym miesiącu) × stawka_1lekcja
             + (ci z nich na fanpage) × stawka_fanpage. Stawki z Ustawień."""
-    stawki = _ustawienia_prowizji()
+    # stawki prowizji dla miesiąca: jeśli miesiąc został zamknięty (snapshot), liczymy
+    # ze stawki obowiązującej wtedy; inaczej z obecnych ustawienia
+    stawkki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
     rozliczenia = []
     for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):
         nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
@@ -2606,14 +2634,14 @@ def platnosci(request):
         uczen = get_object_or_404(Uczen, pk=request.POST['uczen_id'])
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
         if uczen.lekcje.exists() or uczen.wplaty.exists() or uczen.naleznosci.exists():
-            zwolnij_blokady_ucznia(uczen)
+            odwolane = zwolni{?blokady_ucznia(uczen)
             uczen.zakonczona = True
             uczen.zakonczona_kiedy = timezone.now()
             uczen.powod_archiwum = 'inne'
             uczen.powod_archiwum_inne = 'Usunięcie z listy przez szefa — dane zachowane w archiwum.'
             uczen.save(update_fields=['zakonczona', 'zakonczona_kiedy', 'powod_archiwum', 'powod_archiwum_inne'])
-            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'{imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty), zakładka Płatności.', uczen)
-            messages.info(request, f'{imie} ma lekcje lub wpłaty — zarchiwizowany (zakładka Archiwum), nie skasowany.')
+            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'{imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty; odwołano {odwolane} przyszłych lekcji), zakładka Płatności.', uczen)
+            messages.info(request, f'{imie} ma lekcje lub wpłaty — zarchiwizowany (zakładka Archiwum), nie skasowany; odwołano {odwolane} przyszłych lekcji.')
         else:
             zaloguj_zmiane(request.user, 'usunieto_ucznia', f'{imie} — usunięto z listy (zakładka Płatności).', uczen)
             uczen.delete()
@@ -3512,7 +3540,16 @@ def ocena_lekcji(request, lekcja_id):
     wlasny = nauczyciel and getattr(request.user, 'nauczyciel_id', None) == nauczyciel.id
     if not czy_szef(request.user) and not wlasny:
         raise PermissionDenied
-    ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
+    # formularz dostępny dopiero PO zakończeniu lekcji — inaczej K mógłby „nabić” sobie lekcje z góry
+    koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
+    if koniec_lekcji > timezone.now() and not czy_szef(request.user):
+        messages.error(
+            request,
+            f'Formularz po lekcji będzie dostępny dopiero po jej zakończeniu ({koniec_lekcji:%d.%m.%Y %H:%M}).',
+        )
+        if getattr(request.user, 'nauczyciel_id', None):
+            return redirect('moj_tydzien')
+        ɕ��ɸ�ɕ��ɕ�Р����������}鉥�ɍ�䜤((�}}�����_    ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
     dane_post = None
     nie_wybrane = bool(ocena and ocena.odbyla_sie is False)
     skupienie_wybrane = ocena.skupienie if ocena else None
@@ -3884,10 +3921,10 @@ def zazalenie(request):
                 zaloguj_zmiane(request.user, 'zgloszenie', f'Zgłoszenie ({kategoria}) ze strony {strona}: {notatka[:200]}')
         else:
             messages.error(request, 'Wybierz kategorię i napisz treść zgłoszenia.')
-        ref = request.META.get('HTTP_REFERER') or ''
-        wlasna = f'{request.scheme}://{request.get_host()}'
-        return redirect(ref if ref.startswith(wlasna) else 'pulpit')
-    return redirect('pulpit')
+            # przy błędzie tekst zostaje — wraca na tę samą stronę i jest nadal wpisany
+            request.session['zazalenie_draft'] = {'kategoria': kategoria, 'notatka': notatka}
+        # zostajemy na tej samej stronie (ukryte pole „strona” z formularza), a nie na Start
+#__G69805__    return redirect('pulpit')
 @login_required
 def zgloszenia(request):
     """Zakładka Zgłoszenia — TYLKO szef/koordynator. Aktywne / zrealizowane (do końca miesiąca)."""
