@@ -3985,21 +3985,31 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
         lekcja.save(update_fields=['odwolana'])
         if kto is not None:
             zaloguj_zmiane(
-                kto, 'odwolano_lekcje',
-                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — odwołano zajęcia '
+                kto, 'odwolano_lekcje' if lekcja.odwolana else 'przywrocono_lekcje',
+                f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — '
+                + ('odwołano' if lekcja.odwolana else 'przywrócono') + ' zajęcia '
+
                 f'{timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (zatwierdzenie zgłoszenia #{zg.id}).',
                 lekcja.uczen,
             )
-        return True, (f'Odwołano zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} '
-                      f'(uczeń: {lekcja.uczen}) — widoczne we wszystkich kalendarzach.')
+        return True, ((f'Odwołano zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} '
+                       f'(uczeń: {lekcja.uczen}) — widoczne we wszystkich kalendarzach.')
+                      if lekcja.odwolana else
+                      (f'Przywrócono zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} '
+                       f'(uczeń: {lekcja.uczen}) — widoczne we wszystkich kalendarzach.'))
+
     if akcja == 'przesun_lekcje':
         lekcja = Lekcja.objects.filter(pk=dane.get('lekcja_id')).first()
         if not lekcja or not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return False, 'Nie znaleziono lekcji do przesunięcia.'
         post = post or {}
+        # gdy koordynator nie wybierze ręcznie — bierzemi dzień/godzinę wybrane przez korepetytora w zgłoszeniu
+        src_dzien = post.get('nowy_dzien') or dane.get('nowy_dzien', '')
+        src_godzina = post.get('nowa_godzina') or dane.get('nowa_godzina', '')
+
         try:
-            nowy_dzien = date.fromisoformat(post.get('nowy_dzien', ''))
-            nowa_godzina = datetime.strptime(post.get('nowa_godzina', ''), '%H:%M').time()
+            nowy_dzien = date.fromisoformat(src_dzien)
+            nowa_godzina = datetime.strptime(src_godzina, '%H:%M').time()
         except ValueError:
             return False, 'Wybierz nowy dzień i godzinę.'
         stara = timezone.localtime(lekcja.data)
@@ -4043,7 +4053,13 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
             l.save(update_fields=['odwolana'])
         dostep_q = Dostepnosc.objects.filter(nauczyciel=nauczyciel)
         if akcja == 'usun_caly_zakres':
-            dostep_q = dostep_q.filter(data_od__gte=dzien_data, godzina_od__gte=start, godzina_do__lte=koniec)
+            # tylko tem dzień tygodnia (week_day: 1=niedziela..7=sobota)
+            dostep_q = dostep_q.filter(
+                data_od__gte=dzien_data,
+                data_od__week_day=dzien_data.isoweekday() % 7 + 1,
+                godzina_od__gte=start, godzina_do__lte=koniec,
+            )
+
         elif akcja == 'usun_zakres':
             dostep_q = dostep_q.filter(data_od=dzien_data, godzina_od__gte=start, godzina_do__lte=koniec)
         else:
