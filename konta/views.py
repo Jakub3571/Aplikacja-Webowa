@@ -2055,7 +2055,7 @@ def kalendarz_dane(request, nauczyciel_id):
         if link and not link.lower().startswith('https://meet.google.com/'):
             return JsonResponse({'blad': 'To nie jest link Google Meet — adres musi zaczynać się od https://meet.google.com/ (ten link idzie do rodziców).'}, status=400)
 
-#__G56811__        nauczyciel.link_meet = link
+        nauczyciel.link_meet = link
         nauczyciel.save()
         komunikat = 'Link Google Meet zapisany.' if link else 'Link Google Meet usunięty.'
     elif akcja == 'zapisz_discord_id':
@@ -2123,11 +2123,13 @@ def kalendarz_dane(request, nauczyciel_id):
         usuniete = Dostepnosc.objects.filter(
             nauczyciel=nauczyciel,
             data_od__gte=dzien_data,
+            # TYLKO ten dzień tygodnia (week_day: 1=niedziela..7=sobota) — pozostałe dni tygodnia zostają
+            data_od__week_day=dzien_data.isoweekday() % 7 + 1,
             godzina_od__gte=start,
             godzina_do__lte=koniec_zakresu,
         ).delete()[0]
         komunikat = (f'Usunięto cały zakres {start:%H:%M}–{koniec_zakresu:%H:%M} od {dzien_data:%d.%m.%Y} w przód '
-                     f'({usuniete} terminów) — ten dzień i wszystkie kolejne tygodnie.')
+                     f'({usuniete} terminów) — tylko ten dzień tygodnia i jego kolejne tygodnie.')
         if z_lekcjami:
             lekcje_txt = ', '.join(z_lekcjami)
             komunikat += f' UWAGA: w tym zakresie są zajęcia ({lekcje_txt}).'
@@ -2160,9 +2162,7 @@ def kalendarz_dane(request, nauczyciel_id):
                 f'odwołać zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen})',
                 dane={'akcja': 'odwolaj_lekcje', 'nauczyciel_id': nauczyciel.id,
                       'dzien': timezone.localtime(lekcja.data).date().isoformat(),
-                      'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen)},
-            )
-        lekcja.odwolana = (akcja == 'odwolaj_lekcje')
+#__G4771__        lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
         zaloguj_zmiane(
             request.user,
