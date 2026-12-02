@@ -2007,7 +2007,7 @@ def kalendarz_dane(request, nauczyciel_id):
             # przywracanie odwołanej lekcji przez K też jako zgłoszenie — inaczej uczeń miałby dwie lekcje
             return _prosi_o_koordynatora(
                 request, nauczyciel, timezone.localtime(lekcja.data).date(),
-                f'przywrócić odwołane zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen)})',
+                f'przywrócić odwołane zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen})',
                 dane={'akcja': 'przywroc_lekcje', 'nauczyciel_id': nauczyciel.id,
                       'dzien': timezone.localtime(lekcja.data).date().isoformat(),
                       'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen)},
@@ -2031,8 +2031,7 @@ def kalendarz_dane(request, nauczyciel_id):
         nazwa_n = f'{nauczyciel.imie} {nauczyciel.nazwisko}'.strip().lower()
         if not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return JsonResponse({'blad': 'To nie jest lekcja tego korepetytora.'}, status=403)
-        # walidacja nowego terminu PRZED zgłoszeniem — błędna godzina (np. 25:00) nie tworzy zgłoszenia 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen)},
-            )
+        # walidacja nowego terminu PRZED zgłoszeniem — błędna godzina (np. 25:00) nie tworzy zgłoszenia
         try:
             nowy_dzien = date.fromisoformat(request.POST.get('nowy_dzien', ''))
             nowa_godzina = datetime.strptime(request.POST.get('nowa_godzina', ''), '%H:%M').time()
@@ -2047,8 +2046,8 @@ def kalendarz_dane(request, nauczyciel_id):
                 request, nauczyciel, stara.date(),
                 f'przesunąć zajęcia {stara:%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen}) na {nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}',
                 dane={'akcja': 'przesun_lekcje', 'nauczyciel_id': nauczyciel.id,
-                      'dzien)� stara.date().isoformat(),
-                      'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekca.uczen),
+                      'dzien': stara.date().isoformat(),
+                      'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen),
                        'nowy_dzien': nowy_dzien.isoformat(), 'nowa_godzina': f'{nowa_godzina:%H:%M}'},
             )
 
@@ -3549,6 +3548,15 @@ def ocena_lekcji(request, lekcja_id):
         )
         if getattr(request.user, 'nauczyciel_id', None):
             return redirect('moj_tydzien')
+        ɕ��ɸ�ɕ��ɕ�Р����������}鉥�ɍ�䜤((�}}�����_    # formularz dostępny dopiero PO zakończeniu lekcji — inaczej K mógłby „nabić” sobie lekcje z góry
+    koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
+    if koniec_lekcji > timezone.now() and not czy_szef(request.user):
+        messages.error(
+            request,
+            f'Formularz po lekcji będzie dostępny dopiero po jej zakończeniu ({koniec_lekcji:%d.%m.%Y %H:%M}).',
+        )
+        if getattr(request.user, 'nauczyciel_id', None):
+            return redirect('moj_tydzien')
         ɕ��ɸ�ɕ��ɕ�Р����������}鉥�ɍ�䜤((�}}�����_    ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
     dane_post = None
     nie_wybrane = bool(ocena and ocena.odbyla_sie is False)
@@ -3924,7 +3932,14 @@ def zazalenie(request):
             # przy błędzie tekst zostaje — wraca na tę samą stronę i jest nadal wpisany
             request.session['zazalenie_draft'] = {'kategoria': kategoria, 'notatka': notatka}
         # zostajemy na tej samej stronie (ukryte pole „strona” z formularza), a nie na Start
-#__G69805__    return redirect('pulpit')
+        cel = strona if strona.startswith('/') and not strona.startswith('//') else ''
+        if not cel:
+            ref = request.META.get('HTTP_REFERER') or ''
+            wlasna = f'{request.scheme}://{request.get_host()}'
+            cel = ref[len(wlasna):] if ref.startswith(wlasna) else ''
+        return redirect(cel or 'pulpit')
+
+    return redirect('pulpit')
 @login_required
 def zgloszenia(request):
     """Zakładka Zgłoszenia — TYLKO szef/koordynator. Aktywne / zrealizowane (do końca miesiąca)."""
@@ -3970,11 +3985,11 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
         dzien_data = date.fromisoformat(dane.get('dzien', ''))
     except ValueError:
         return False, 'Nieprawidłowa data w zgłoszeniu.'
-    if akcja == 'odwolaj_lekcje':
+    if akcja in ('odwolaj_lekcje', 'przywroc_lekcje'):
         lekcja = Lekcja.objects.filter(pk=dane.get('lekcja_id')).first()
         if not lekcja or not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return False, 'Nie znaleziono lekcji do odwołania.'
-        lekcja.odwolana = True
+        lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
         if kto is not None:
             zaloguj_zmiane(
