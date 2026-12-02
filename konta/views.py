@@ -2162,6 +2162,10 @@ def kalendarz_dane(request, nauczyciel_id):
                 f'odwołać zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen})',
                 dane={'akcja': 'odwolaj_lekcje', 'nauczyciel_id': nauczyciel.id,
                       'dzien': timezone.localtime(lekcja.data).date().isoformat(),
+                      'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekca.uczen)},
+            )
+        if akcja == 'przywroc_lekcje' and lekcja.odwolana and not czy_szef(request.user):
+            # przywracanie odwołanej lekcji przez K też jako zgłoszenie — inaczej uczeń miałby dwie lekcje
 #__G4771__        lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
         zaloguj_zmiane(
