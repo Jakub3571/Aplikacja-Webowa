@@ -1420,6 +1420,12 @@ def przywroc_ucznia(request, uczen_id):
 def zakoncz_wspolprace(request, nauczyciel_id):
     """Kończy współpracę z korepetytorem: staje się nieaktywny, znika z list bieżących (dane zostają)."""
     nauczyciel = get_object_or_404(Nauczyciel, pk=nauczyciel_id)
+    nazwa_n = f'{nauczyciel.imie} {nauczyciel.nazwisko}'.strip().lower()
+    przyszle_lekcje = [
+        l for l in Lekcja.objects.filter(data__gte=timezone.now(), odwolana=False).select_related('uczen')
+        if lekcja_jest_u_nauczyciela(l, nazwa_n)
+    ]
+
     if request.method == 'POST':
         nauczyciel.aktywny = False
         nauczyciel.save(update_fields=['aktywny'])
