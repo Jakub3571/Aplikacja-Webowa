@@ -2268,7 +2268,7 @@ def lekcje(request):
                 return redirect('lekcje')
             # K musi uczyć przedmiotu ucznia — komunikat „nie uczy tego przedmiotu”, nie „nie ma wolnej godziny”
             dostepni_k = _korepetytorzy_dla_przedmiotu(uczen.przedmiot, uczen.poziom, uczen.korepetytor)
-            if korepetytor_txt.lower() not in [k.lower() for k in dostepni_k=:
+            if korepetytor_txt.lower() not in [k.lower() for k in dostepni_k]:
                 messages.error(request, f'{korepetytor_txt} nie uczy przedmiotu „{uczen.przedmiot}” ({uczen.poziom}) — wybierz korepetytora z listy.')
                 return redirect('lekcje')
 
@@ -2298,7 +2298,7 @@ def lekcje(request):
                     uczen.save(update_fields=['pierwsza_lekcja'])
                 zaloguj_zmiane(
                     request.user, 'przesunieto_lekcje',
-                       f'{uczen.imie_ucznia} {uczen.nazwv�6���&�G��6��(	B�V�6�'�W7V��I�F�V�3wonoo ponownie): '
+                       f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — lekcja przesunięta (umów ponownie): '
                     f'{stary_termin:%d.%m.%Y %H:%M} → {dzien:%d.%m.%Y} {etykieta}.', uczen,
                 )
             else:
@@ -2509,7 +2509,7 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
             + (ci z nich na fanpage) × stawka_fanpage. Stawki z Ustawień."""
     # stawki prowizji dla miesiąca: jeśli miesiąc został zamknięty (snapshot), liczymy
     # ze stawki obowiązującej wtedy; inaczej z obecnych ustawienia
-    stawkki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
+    stawki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
     rozliczenia = []
     for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):
         nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
@@ -2633,7 +2633,7 @@ def platnosci(request):
         uczen = get_object_or_404(Uczen, pk=request.POST['uczen_id'])
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
         if uczen.lekcje.exists() or uczen.wplaty.exists() or uczen.naleznosci.exists():
-            odwolane = zwolni{?blokady_ucznia(uczen)
+            odwolane = zwolnij_blokady_ucznia(uczen)
             uczen.zakonczona = True
             uczen.zakonczona_kiedy = timezone.now()
             uczen.powod_archiwum = 'inne'
@@ -3548,16 +3548,8 @@ def ocena_lekcji(request, lekcja_id):
         )
         if getattr(request.user, 'nauczyciel_id', None):
             return redirect('moj_tydzien')
-        ɕ��ɸ�ɕ��ɕ�Р����������}鉥�ɍ�䜤((�}}�����_    # formularz dostępny dopiero PO zakończeniu lekcji — inaczej K mógłby „nabić” sobie lekcje z góry
-    koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
-    if koniec_lekcji > timezone.now() and not czy_szef(request.user):
-        messages.error(
-            request,
-            f'Formularz po lekcji będzie dostępny dopiero po jej zakończeniu ({koniec_lekcji:%d.%m.%Y %H:%M}).',
-        )
-        if getattr(request.user, 'nauczyciel_id', None):
-            return redirect('moj_tydzien')
-        ɕ��ɸ�ɕ��ɕ�Р����������}鉥�ɍ�䜤((�}}�����_    ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
+        return redirect('kalendarz_zbiorczy')
+    ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first()
     dane_post = None
     nie_wybrane = bool(ocena and ocena.odbyla_sie is False)
     skupienie_wybrane = ocena.skupienie if ocena else None
