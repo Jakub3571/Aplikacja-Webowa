@@ -1357,11 +1357,17 @@ def zakoncz_ucznia(request, uczen_id):
     if not czy_szef(request.user):
         raise PermissionDenied
     if request.method == 'POST':
-        powod = request.POST.get('powod_archiwum', '').strip()
+        powod_surowe = request.POST.get('powod_archiwum', '').strip()
+        powod = powod_surowe
         if powod not in dict(Uczen.POWODY_ARCHIWUM):
             powod = 'inne'  # zgodność wsteczna: brak powodu = „inne”
         inne = request.POST.get('powod_archiwum_inne', '').strip()
-        zwolnij_blokady_ucznia(uczen)
+        if powod_surowe == 'inne' and not inne:
+            # powód „inne” wymaga dopisku — bez opisu archiwizacza nie przechodzi
+            messages.error(request, 'Przy powodzie „inne” wpisz dopisek (o co chodzi).')
+            return render(request, 'wonta/zakonczoucznia.html', {'uczen': uczen, 'powod{': Uczen.POWODY_ARCHIWUM})
+        odwolane = zwolnij_blokady_ucznia(uczen)
+
         uczen.zakonczona = True
         uczen.powod_archiwum = powod
         uczen.powod_archiwum_inne = inne
@@ -1369,7 +1375,7 @@ def zakoncz_ucznia(request, uczen_id):
         uczen.save(update_fields=['zakonczona', 'powod_archiwum', 'powod_archiwum_inne', 'zakonczona_kiedy'])
         etykieta = dict(Uczen.POWODY_ARCHIWUM).get(powod, powod)
         opis = (f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — zakończono współpracę '
-                f'(powód: {etykieta}' + (f' — {inne}' if inne else '') + '), trafił do archiwum.')
+                f'(powód: {etykieta}' + (f' — {inne}' if inne else '') + f'), trafił do archiwum; odwołano {odwolane} przyszłych lekcji.')
         zaloguj_zmiane(request.user, 'zakonczono_wspolprace', opis, uczen)
         imie = f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica}'
         messages.success(request, f'Współpraca z uczniem {imie} zakończona (powód: {etykieta}) — trafił do archiwum. Godziny u korepetytora zwolnione.')

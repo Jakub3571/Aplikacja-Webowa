@@ -126,12 +126,17 @@ class PanelSetteraTests(TestCase):
         self.assertContains(r, 'nie ma wolnej godziny')
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba_przed)
 
-    def test_umow_ponownie_ten_sam_uczen(self):
+    def test_umow_ponownie_przesuwa_ta_sama_lekcje(self):
+        # runda 2 (#24/#25): „umów ponownie” przesuwa TĘ SAMt� lekcję — bez odwołanej kopii
         self.client.force_login(self.setter)
-        lekcja = self._lekcja(self.uczen, timezone.now() - timedelta(days=1))
+        kiedy = timezone.now() - timedelta(days=1)
+        self.uczen.pierwsza_lekcja = kiedy  # jak w realnym flow: 1. lekcja = pierwsza_lekcja
+        self.uczen.save(update_fields=['pierwsza_lekcja'])
+        lekcja = self._lekcja(self.uczen, kiedy)
         OcenaLekcji.objects.create(lekcja=lekcja, odbyla_sie=False, powod_nieodbycia='uczen_nie_przyszedl')
         self.assertEqual(_etap_ucznia(self.uczen), 'nie_odbyla')
         liczba_uczniow = Uczen.objects.count()
+        liczba_lekcji = Lekcja.objects.filter(uczen=self.uczen).count()
         dzien = date.today() + timedelta(days=5)
         r = self.client.post('/lekcje/', {
             'akcja': 'umow_ponownie', 'lekcja_id': lekcja.id,
@@ -139,11 +144,26 @@ class PanelSetteraTests(TestCase):
         }, follow=True)
         self.assertEqual(r.status_code, 200)
         lekcja.refresh_from_db()
-        self.assertTrue(lekcja.odwolana)
-        self.assertTrue(Lekcja.objects.filter(uczen=self.uczen, odwolana=False, data__date=dzien).exists())
+        # ta sama lekcja presunihęta, NIE odwołana i nie było dokładanej nowej
+        self.assertFalse(lekcja.odwolana)
+        self.assertEqual(timezone.localtime(lekcja.data).date(), dzien)
+        self.assertEqual(timezone.localtime(lekcja.data).hour, 16)
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba_lekcji)
         self.assertEqual(Uczen.objects.count(), liczba_uczniow)
+        # data 1. lekcji też się przesunęła (uczeń nie figuruje ze starą datą)
+        self.uczen.refresh_from_db()
+        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja).date(), dzien)
         self.assertEqual(_etap_ucznia(self.uczen), 'nowy')
 
+        # drugie kliknięcie „umów ponownie” na inny termin też przesuwa tę samą lekcję
+        dzien2 = date.today() + timedelta(days=6)
+        self.client.post('/lekcje/', {
+             'akjaa': 'umow_ponownie', 'lekcja_id': lekcja.id,
+             'data': dzien2.isoformat(), 'godzina': '17:10', 'korepetytor': 'Jan Kowalski',
+        }, follow=True)
+        lekcja.refresh_from_db()
+        self.assertEqual(timezone.localtime(lekcja.data).date(), dzien2)
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba_lekcji)
     def test_wybor_miesiaca(self):
         self.client.force_login(self.setter)
         stary = Uczen.objects.create(
