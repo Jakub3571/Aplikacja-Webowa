@@ -235,6 +235,22 @@ class FormularzUcznia(forms.ModelForm):
 class FormularzUstawienPlatnosci(forms.ModelForm):
     """Ustawienia płatności ucznia (etap 4b) — edytuje szef/koordynator na karcie płatności."""
 
+    # pole NIE z modelu — ręczna kwota za resztę miesiąca przy zmianie na płatność okresową
+    # (aplikacja niczego nie dolicza automatycznie; puste = nic nie doliczamy)
+    reszta_miesiaca = forms.DecimalField(
+        label='kwota za resztę miesiąca (zł) — opcjonalnie, tylko przy zmianie na płatność okresową',
+        required=False, min_value=0, max_digits=8, decimal_places=2,
+        help_text='wpisz kwotę ręcznie albo zostaw puste — zfiana rodzaju dotyczy tylko przyszłości',
+    )
+
+    # pole NIE z modelu — ręczna kwota za resztę miesiąca przy zmianie na płatność okresową
+    # (aplikacja niczego nie dolicza automatycznie; puste = nic nie doliczamy)
+    reszta_miesiaca = forms.DecimalField(
+        label='kwota za resztę miesiąca (zł) — opcjonalnie, tylko przy zmianie na płatność okresową',
+        required=False, min_value=0, max_digits=8, decimal_places=2,
+        help_text='wpisz kwotę ręcznie albo zostaw puste — zfiana rodzaju dotyczy tylko przyszłości',
+    )
+
     class Meta:
         model = UstawieniaPlatnosci
         fields = ['rodzaj', 'kwota_okresu', 'termin_dzien', 'cena_lekcji', 'cena_dodatkowej']
@@ -259,6 +275,11 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
         termin = dane.get('termin_dzien')
         if termin is not None and not 1 <= termin <= 31:
             self.add_error('termin_dzien', 'Termin to dzień miesiąca od 1 do 31.')
+        # kwoty nie mogą być ujemne (0 dozwolone tylko jako „brak” dla opcjonalnych pól)
+        for nazwa in ('kwota_okresu', 'cena_lekcji', 'cena_dodatkowej', 'reszta_miesiaca'):
+            wartosc = dane.get(nazwa)
+            if wartosc is not None and wartosc < 0:
+                self.add_error(nazwa, 'Kwota nie może być ujemna.')
         return dane
 
 
@@ -276,6 +297,14 @@ class FormularzUstawienProwizji(forms.ModelForm):
             'prowizja_pierwsza_lekcja': 'uczeń liczy się do miesiąca, w którym miał odbytą 1. lekcję (z feedbackiem)',
             'prowizja_fanpage': 'dodatkowo za ucznia przerzuconego na fanpage (checkbox tylko dla szefa)',
         }
+
+    def clean(self):
+        dane = super().clean()
+        for nazwa in ('prowizja_pierwsza_lekcja', 'prowizja_fanpage'):
+            wartosc = dane.get(nazwa)
+            if wartosc is not None and wartosc < 0:
+                self.add_error(nazwa, 'Kwota nie może bz$� ujemna.')
+        return dane
 
 
 class FormularzUzytkownika(forms.ModelForm):
@@ -405,11 +434,11 @@ class FormularzUzytkownika(forms.ModelForm):
                 pary.add(para)
                 try:
                     stawka = float(w['stawka'].replace(',', '.') or '0')
-                    if stawka < 0:
+                    if stawka <= 0:
                         raise ValueError
                 except ValueError:
                     raise forms.ValidationError(
-                        f'Stawka dla {w["przedmiot"]} ({w["poziom"]}) musi być liczbą.'
+                        f'Stawka dla {w["przedmiot"]} ({w["poziom"]}) musi być liczbą większą od 0.'
                     )
         return dane
 

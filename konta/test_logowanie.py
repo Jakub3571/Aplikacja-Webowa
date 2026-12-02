@@ -1058,21 +1058,26 @@ class KreatorDyspozycyjnoscTests(TestCase):
     def test_usun_zakres_usuwa_tylko_wybrany_dzien_cykl_zostaje(self):
         # zakres zaznaczony przez korepetytora jest od razu cykliczny co tydzień do 31.08,
         # a ✖ (usun_zakres) kasuje godziny tylko z jednego, wybranego dnia
+        from konta.views import _koniec_wakacji
         self.client.logout()
         self.client.login(username='j.kowalski', password='M0taneHaslo!')
         adres = f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/'
-        r = self.client.post(adres, {'dzien': '2026-10-01', 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00'})
+        d1 = date.today() + timedelta(days=3)   # daty w przyszłości (zakres w przeszłości jest blokowany)
+        d2 = d1 + timedelta(days=7)
+        d3 = d1 + timedelta(days=14)
+        r = self.client.post(adres, {'dzien': d1.isoformat(), 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 200)
         self.assertIn('co tydzień', r.json()['komunikat'])
-        # 4 sloty (14:00–16:00) w dniu 01.10 + 4 sloty co tydzień do 26.08.2027 (47 tygodni) = 192
-        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 192)
-        r = self.client.post(adres, {'dzien': '2026-10-08', 'akcja': 'usun_zakres', 'od': '14:00', 'do': '16:00'})
+        # 4 sloty (14:00–16:00) w dniu d1 + 4 sloty co tydzień aż do końca wakacji (31.08)
+        tygodnie = ((_koniec_wakacji(d1) - d1).days // 7) + 1
+        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 4 * tygodnie)
+        r = self.client.post(adres, {'dzien': d2.isoformat(), 'akcja': 'usun_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 200)
         self.assertIn('tylko w dniu', r.json()['komunikat'])
-        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 188)
-        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 8)).exists())
-        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 1)).count(), 4)
-        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 15)).count(), 4)
+        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 4 * tygodnie - 4)
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=d2).exists())
+        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=d1).count(), 4)
+        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=d3).count(), 4)
 
     def test_pracownik_nie_wejdzie_do_cudzego_kalendarza(self):
         Dostepnosc.objects.create(
@@ -1125,8 +1130,9 @@ class KreatorDyspozycyjnoscTests(TestCase):
             korepetytor='Jan Kowalski', umowil=self.admin,
         )
 
-    def test_zakres_od_razu_cykliczny_co_tydzien_do_31_08(self):
+    def test_zakres_od_razu_cykliczny_contydzien_do_31_08(self):
         self.client.force_login(self.admin)
+        d1 = date.today() + timedelta(days=3)   # przyszłość (przeszłość blokowana od rundy 2)
         r = self.client.post(self._adres(), {
             'dzien': '2026-10-05', 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00',
         })
@@ -1135,9 +1141,9 @@ class KreatorDyspozycyjnoscTests(TestCase):
         sloty = Dostepnosc.objects.filter(nauczyciel=self.nauczyciel)
         self.assertTrue(sloty.exists())
         self.assertTrue(all(t.cykliczny and t.cykliczny_okres == 1 for t in sloty))
-        self.assertTrue(sloty.filter(data_od='2026-10-12').exists())   # +7 dni
+        self.assertTrue(sloty.filter(data_od=d1 + timedelta(days=7)).exists())   # +7 dni
         ostatni = max(t.data_od for t in sloty)
-        self.assertLessEqual(ostatni, date(2027, 8, 31))  # do końca sierpnia następnego roku
+        self.assertLessEqual(ostatni, date(d1.year + 1, 8, 31))  # do końca sierpnia następnego roku
 
 class LekcjeCykliczneTests(TestCase):
     """Lekcje cykliczne + widoczność uczniów per pracownik."""
@@ -2721,7 +2727,7 @@ class ZgloszenieKoordynatorTests(TestCase):
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {'dzien': '2026-10-15', 'akcja': 'zapisz_przerwe', 'przerwa': '10'})
         self.assertEqual(r.status_code, 200)
-        r = self.client.post(self.adres, {'dzien': '2026-10-15', 'akcja': 'zaznacz_zakres', 'od': '18:00', 'do': '20:00'})
+        r = self.client.post(self.adres, {'dzien': 'dzien, 'akcja': 'zaznacz_zakres', 'od': '18:00', 'do': '20:00'})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 0)
 
@@ -3381,7 +3387,7 @@ class RytmZakresowTests(TestCase):
     def setUp(self):
         self.admin = Pracownik.objects.create_superuser('admin', 'a@f.pl', 'Sup3rHaslo!')
         self.n = Nauczyciel.objects.create(imie='Jan', nazwisko='Kowalski', email='j@n.pl')  # przerwa domyślnie 5
-        self.dzien = date(2026, 11, 27)  # piątek
+        self.dzien = date.today() + timedelta(days=5)  # przyszłość (zakres w przeszłości blokowany od rundy 2)
         for od, do in [(time(10, 0), time(13, 0)), (time(14, 0), time(20, 0))]:
             k = datetime.combine(self.dzien, od)
             kon = datetime.combine(self.dzien, do)
@@ -3426,7 +3432,7 @@ class RytmZakresowTests(TestCase):
 
     def test_moj_tydzien_pokazuje_koniec_zajec_zakresu(self):
         self.client.force_login(self.admin)
-        r = self.client.get(f'/moj-tydzien/{self.n.id}/?rok=2026&miesiac=11&dzien=27')
+        r = self.client.get(f'/moj-tydzien/{self.n.id}/?rok={self.dzien.year}&miesiac={self.dzien.month}&dzien={self.dzien.day}')
         self.assertContains(r, '13:15–14:15')   # zakres 10–13
         self.assertContains(r, '20:30–21:30')   # zakres 14–20
 

@@ -4,7 +4,7 @@
 - parsowanie elastyczne: kodowanie UTF-8 (z BOM) albo Windows-1250, separator
   wykrywany z pierwszej linii (;, , tabulator, |), kolumny rozpoznawane po nagłówkach;
 - brane pod uwagę tylko WPŁYWY (kwota dodatnia); wychodzące (ujemna kwota) pomijane;
-- duplikaty wykrywane po hash-u wiersza (data + kwota + nadawca + tytuł);
+                        f'Stawka dla {w["przedmiot"]} ({w["poziom"]}) musi być liczbą większą od 0.'
 - sugestie ucznia po tytule/nadawcy: „imię i nazwisko dziecka + miesiąc/dzień lekcji”
   (działa też na nazwiskach odmienionych przez przypadki, np. „Kowalskich”).
 """
@@ -79,7 +79,12 @@ def _mapa_kolumn(naglowki):
         n = norm_tekst(h).replace(' ', '')
         if not n:
             continue
-        if 'saldo' in n or 'balance' in n:
+        if any(x in n for x in ('numeroperacji', 'numertransakcji', 'nroperacji', 'nrtransakcji',
+                                'idoperacji', 'idtransakcji', 'numerreferencyjny')) and 'numer' not in mapa:
+            mapa['numer'] = h  # unikalny numer operacji z banku — do wykrywania duplikatów
+        elif 'saldo' in n or 'balance' in n:
+            if 'saldo' not in mapa:
+                mapa['saldo'] = h  # saldo po operacji — też unikalne per wiersz
             continue
         if ('kwota' in n or 'wartosc' in n or 'amount' in n or 'suma' in n) and 'kwota' not in mapa:
             mapa['kwota'] = h
@@ -105,6 +110,8 @@ def parsuj_csv(plik):
     Wiersz = {'data': date, 'kwota': Decimal, 'tytul': str, 'nadawca': str, 'opis': str, 'hash': str}."""
     raw = plik.read()
     tekst = raw if isinstance(raw, str) else _dekoduj(raw)
+    if '\x00' in tekst:
+        raise ValueError('Plik nie wygląda na CSV (zawiera niedozwolone znaki) — wyeksportuj historię konta z banku ponownie i spróbuj jeszcze raz.')
     linie = [l for l in tekst.splitlines() if l.strip()]
     if not linie:
         return [], []
@@ -138,12 +145,22 @@ def parsuj_csv(plik):
         tytul = get('tytul') or get('opis')
         nadawca = get('nadawca') or get('opis')
         opis = get('opis')
-        hash_w = hashlib.sha1(
-            f"{data}|{kwota}|{norm_tekst(nadawca)}|{norm_tekst(tytul)}".encode('utf-8')
-        ).hexdigest()
+        numer = get('numer')
+        saldo = get('saldo')
+        if numer:
+            # unikalny numer operacji z banku — dwie identyczne wpłaty mają różne numery
+            hash_w = hashlib.sha1(f'op:{norm_tekst(numer)}'.encode('utf-8')).hexdigest()
+        elif saldo:
+            hash_w = hashlib.sha1(
+                f"{data}|{kwota}|{norm_tekst(saldo)}|{norm_tekst(nadawca)}|{norm_tekst(tytul)}".encode('utf-8')
+            ).hexdigest()
+        else:
+            hash_w = hashlib.sha1(
+                f"{data}|{kwota}|{norm_tekst(nadawca)}|{norm_tekst(tytul)}".encode('utf-8')
+            ).hexdigest()
         wiersze.append({
             'data': data, 'kwota': kwota, 'tytul': tytul, 'nadawca': nadawca,
-            'opis': opis, 'hash': hash_w,
+            'opis': opis, 'numer': numer, 'saldo': saldo, 'hash': hash_w,
         })
     return wiersze, naglowki
 
@@ -154,11 +171,19 @@ def _stem(token):
 
 
 def _pasuje(nazwa, tekst):
-    """Czy wszystkie słowa nazwy (po rdzeniu) występują w tekście?"""
+    """Czy wszystkie słowa nazwy (po rdzeniu) występują w tekście?
+    Każdy token o długości >= 2 musi być w tekście ORA* przynajmniej jeden
+    token o długości >= 3 — inaczej nazwy typu „R2 U3” pasowałyby do wszystkiego."""
+    dopasowane = 0
     for token in norm_tekst(nazwa).split():
-        if len(token) >= 3 and _stem(token) not in tekst:
+        if len(token) < 2:
+            continue
+        rdzen = _stem(token) if len(token) > 4 else token
+        if rdzen not in tekst:
             return False
-    return True
+        if len(token) >= 3:
+            dopasowane += 1
+    return dopasowane >= 1
 
 
 def sugestie_uczniow(tytul, nadawca):

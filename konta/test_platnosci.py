@@ -179,15 +179,13 @@ class AkcjePlatnosciTests(TestCase):
         self.assertContains(r, 'Ola Wis')
         self.assertNotContains(r, 'Kasia Nowak')
 
-    def test_zmiana_rodzaju_w_srodku_miesiaca_proporcja(self):
+    def test_zmiana_rodzaju_nie_dolicza_automatycznie(self):
         # 2 lekcje w bieżącym miesiącu (od dziś) × 90 = 180 zł za resztę miesiąca
         # daty ograniczone do bieżącego miesiąca — test odporny na przełom miesiąca
         teraz = timezone.now()
         dzis = teraz.date()
-        ostatni = calendar.monthrange(dzis.year, dzis.month)[1]
-        dzien2 = min(dzis.day + 1, ostatni)
         _lekcja(self.uczen, timezone.make_aware(datetime.combine(dzis, time(12, 0))))
-        _lekcja(self.uczen, timezone.make_aware(datetime.combine(date(dzis.year, dzis.month, dzien2), time(12, 0))))
+
         self.client.force_login(self.admin)
         r = self.client.post(self.url, {
             'zapisz_ustawienia': '1',
@@ -200,15 +198,17 @@ class AkcjePlatnosciTests(TestCase):
         self.assertEqual(r.status_code, 200)
         u = UstawieniaPlatnosci.objects.get(uczen=self.uczen)
         self.assertEqual(u.rodzaj, 'miesieczna')
-        przejscie = Naleznosc.objects.filter(uczen=self.uczen, zrodlo='przejscie').get()
-        self.assertEqual(przejscie.kwota, Decimal('180'))
-        self.assertIn('2 lekcji', przejscie.opis)
+        przejscie = Naleznosc.objects.filter(uczen=self.uczen, zrodlo='przejscie')
+        self.assertFalse(przejscie.exists())
+
         # okresy liczone od następnego miesiąca
         nastepny = date(teraz.year + (1 if teraz.month == 12 else 0), 1 if teraz.month == 12 else teraz.month + 1, 1)
         self.assertEqual(u.okresy_start, nastepny)
-        # saldo = tylko proporcja (okres bieżącego miesiąca zastąpiony proporcją)
-        self.assertEqual(saldo_ucznia(self.uczen), Decimal('180'))
+        # saldo = 0: okres bieżącego miesiąca nie naliczony, lekcja „po lekcji” zastąpiona
+        # przez okres (i nic nie doliczyliśmy automatycznie)
+        self.assertEqual(saldo_ucznia(self.uczen), Decimal('0'))
         self.assertTrue(HistoriaZmian.objects.filter(akcja='zmiana_platnosci').exists())
+u000A    def test_zmiana_rodzaju_ujemne_kwoty_odrzucone(self):~u000A        # runda 2 (#31): ujemne kwoty w ustawieniach platnosci nie przechodza~u000A        self.client.force_login(self.admin)~u000A        self.client.post(self.url, {~u000A            'zapisz_ustawienia': '1',~u000A            'rodzaj': 'miesieczna',~u000A            'kwota_okresu': '-100',~u000A            'termin_dzien': '10',~u000A            'cena_lekcji': '-90',~u000A            'cena_dodatkowej': '90',~u000A        }, follow=True)~u000A        u = UstawieniaPlatnosci.objects.get(uczen=self.uczen)~u000A        self.assertEqual(u.rodzaj, 'po_lekcji')~u000A        self.assertEqual(u.cena_lekcji, Decimal('90'))~u000A            'cena_lekcji': '90',~u000A            'cena_dodatkowej': '90',~u000A            'reszta_miesiaca': '120',~u000A        }, follow=True)~u000A        przejscie = Naleznosc.objects.filter(uczen=self.uczen, zrodlo='przejscie').get()~u000A        self.assertEqual(przejscie.kwota, Decimal('120'))~u000A        self.assertIn('r~u0119cznie', przejscie.opis)~u000A        self.client.post(self.url, {~u000A            'zapisz_ustawienia': '1',~u000A            'rodzaj': 'miesieczna',~u000A            'kwota_okresu': '360',~u000A            'termin_dzien': '10',~u000A    def test_zmiana_rodzaju_z_reczna_reszta_miesiaca(self):~u000A        # runda 2 (#22): reszta miesiaca tylko jako wpisana kwota~u000A        teraz = timezone.now()~u000A        self.client.force_login(self.admin)
 
     def test_zmiana_rodzaju_wymaga_kwoty(self):
         self.client.force_login(self.admin)

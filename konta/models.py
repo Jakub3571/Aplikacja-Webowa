@@ -136,6 +136,14 @@ class Uczen(models.Model):
             wpisy.append(f'{k.przedmiot} ({k.korepetytor})')
         return ', '.join(wpisy)
 
+    def przedmioty_z_poziomami(self):
+        """Przedmioty ucznia z POZIOMEM (nie z nazwą korepetytora),
+        np. 'matematyka (podstawówka), fizyka (średnia rozszerzenie)'."""
+        wpisy = [f'{self.przedmiot} ({self.poziom})']
+        for k in self.przedmioty_ucznia.all():
+            wpisy.append(f'{k.przedmiot} ({k.poziom})')
+        return ', '.join(wpisy)
+
 
 # NOWOŚĆ: karta przedmiotu ucznia — pozwala jednemu uczniowi uczyć się
 # kilku przedmiotów u różnych korepetytorów (np. matematyka + fizyka).
@@ -534,6 +542,32 @@ class UstawieniaProwizji(models.Model):
 
     def __str__(self):
         return f'1. lekcja: {self.prowizja_pierwsza_lekcja} zł, fanpage: {self.prowizja_fanpage} zł'
+
+
+class StawkiProwizjiMiesiaca(models.Model):
+    """Zamrożone stawki prowizji dla miesiąca — raport za zamknięty miesiąc
+    liczy się zawsze ze stawki obowi�zującej wtedy (a nie z obecnych ustawień)."""
+
+    rok = models.PositiveIntegerField('rok')
+    miesiac = models.PositiveSmallIntegerField('miesiąc')
+    prowizja_pierwsza_lekcja = models.DecimalField(
+        'za ucznia z odbytą 1. lekcją (zł)', max_digits=6, decimal_places=2,
+    )
+    prowizja_fanpage = models.DecimalField(
+        'za ucznia przerzuconego na fanpage (zł)', max_digits=6, decimal_places=2,
+    )
+    zamknieto_kiedy = models.DateTimeField('zamknięto kiedy', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'stawki prowizji miesiąca'
+        verbose_name_plural = 'stawki prowizji miesięcy'
+        constraints = [
+            models.UniqueConstraint(fields=['rok', 'miesiac'], name='unikalne_stawki_miesiaca'),
+        ]
+        ordering = ['-rok', '-miesiac']
+
+    def __str__(self):
+        return f'{self.miesiac:02d}.{self.rok}: 1. lekcja {self.prowizja_pierwsza_lekcja} zł, fanpage {self.prowizja_fanpage} zł'
 
 
 class Lekcja(models.Model):

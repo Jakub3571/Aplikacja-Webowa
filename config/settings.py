@@ -60,6 +60,7 @@ TEMPLATES = [
             'context_processors': [
                 'django.template.context_processors.request',
                 'konta.context_processors.zgloszenia_licznik',
+                'konta.context_processors.zazalenie_draft',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'konta.views.rola_context',

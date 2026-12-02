@@ -87,7 +87,10 @@ class ZestawieniePowodowTests(TestCase):
 
     def _archiwizuj(self, imie, powod, kiedy=None):
         u = _uczen(imie_ucznia=imie, umowil=self.setter)
-        self.client.post(f'/uczniowie/{u.id}/zakoncz/', {'powod_archiwum': powod})
+        dane = {'powod_archiwum': powod}
+        if powod == 'inne':
+            dane['powod_archiwum_inne'] = 'dopisek testowy'  # od rundy 2 „inne” wymaga dopisku
+        self.client.post(f'/uczniowie/{u.id}/zakoncz/', dane)
         if kiedy is not None:
             Uczen.objects.filter(pk=u.pk).update(zakonczona_kiedy=kiedy)
         return u
