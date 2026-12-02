@@ -1624,7 +1624,10 @@ def przelacz_konto(request, user_id):
             'i nie można się na nie zalogować. Przywrócisz je z poziomu Archiwum.',
         )
         return redirect('uzytkownicy')
-    return render(request, 'konta/dezaktywuj_konto.html', {'uzytkownik': uzytkownik})
+    return render(request, 'konta/dezaktywuj_konto.html', {
+        'uzytkownik': uzytkownik,
+        'przyszle_lekcje': przyszle_lekcje,
+    })
 
 
 @login_required
@@ -1892,6 +1895,8 @@ def kalendarz_dane(request, nauczyciel_id):
     if akcja == 'przelacz_godzine':
         etykieta = request.POST.get('godzina', '')
         start = datetime.strptime(etykieta, '%H:%M').time()
+        if start >= time(23, 0):
+            return JsonResponse({'blad': 'Lekcja nie może zaczynać się o 23:00 ani później.'}, status=400)
         koniec = (datetime.combine(date.today(), start) + timedelta(minutes=30)).time()
         slot = Dostepnosc.objects.filter(
             nauczyciel=nauczyciel,
@@ -1938,6 +1943,11 @@ def kalendarz_dane(request, nauczyciel_id):
         if start >= koniec_zakresu:
             return JsonResponse({'blad': '„Od” musi być wcześniejsze niż „do”.'}, status=400)
         odznaczyc = request.POST.get('tryb') == 'odznacz'
+        if not odznaczyc and dzien_data < timezone.localdate():
+            return JsonResponse({'blad': 'Nie można dodawać godzin w przeszłości — wybierz dzień od dzisiaj w przód.'}, status=400)
+        if start >= time(23, 0):
+            return JsonResponse({'blad': 'Lekcja nie może zaczynać się o 23:00 ani później (zakres kończy się o 23:00).'}, status=400)
+
         # zawsze co tydzień (bez opcji „nie” i „co 2 tygodnie”) — decyzja szefa
         cykliczny = not odznaczyc
         okres = 1
@@ -2042,7 +2052,10 @@ def kalendarz_dane(request, nauczyciel_id):
         komunikat = f'Plan dnia {zrodlo:%d.%m.%Y} wklejono na {dzien_data:%d.%m.%Y}.'
     elif akcja == 'zapisz_link':
         link = (request.POST.get('link_meet') or '').strip()
-        nauczyciel.link_meet = link
+        if link and not link.lower().startswith('https://meet.google.com/'):
+            return JsonResponse({'blad': 'To nie jest link Google Meet — adres musi zaczynać się od https://meet.google.com/ (ten link idzie do rodziców).'}, status=400)
+
+#__G56811__        nauczyciel.link_meet = link
         nauczyciel.save()
         komunikat = 'Link Google Meet zapisany.' if link else 'Link Google Meet usunięty.'
     elif akcja == 'zapisz_discord_id':
