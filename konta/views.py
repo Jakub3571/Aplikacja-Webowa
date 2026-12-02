@@ -1261,14 +1261,14 @@ def usun_ucznia(request, uczen_id):
         if uczen.lekcje.exists() or uczen.wplaty.exists() or uczen.naleznosci.exists():
             # uczeń z historią (lekcje/wpłaty/należności) — tylko archiwizujemy,
             # kasowanie na zawsze niszczyłoby rozliczenia
-            zwolnij_blokady_ucznia(uczen)
+            odwolane = zwolnij_blokady_ucznia(uczen)
             uczen.zakonczona = True
             uczen.zakonczona_kiedy = timezone.now()
             uczen.powod_archiwum = 'inne'
             uczen.powod_archiwum_inne = 'Usunięcie z listy przez szefa — dane zachowane w archiwum.'
             uczen.save(update_fields=['zakonczona', 'zakonczona_kiedy', 'powod_archiwum', 'powod_archiwum_inne'])
             zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'Uczeń {imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty; odwołano {odwolane} przyszłych lekcji).', uczen)
-            messages.info(request, f'Uczeń {imie} ma lekcje lub wpłaty — trafił do Archiwum (nie zostabł skasowany; odwołano {odwolane} przyszłych lekcji.')'))
+            messages.info(request, f'Uczeń {imie} ma lekcje lub wpłaty — trafił do Archiwum (nie został skasowany; odwołano {odwolane} przyszłych lekcji.')
         else:
             zwolnij_blokady_ucznia(uczen)
             zaloguj_zmiane(request.user, 'usunieto_ucznia', f'Uczeń {imie} — usunięty wraz z lekcjami.', uczen)
@@ -1365,7 +1365,7 @@ def zakoncz_ucznia(request, uczen_id):
         if powod_surowe == 'inne' and not inne:
             # powód „inne” wymaga dopisku — bez opisu archiwizacza nie przechodzi
             messages.error(request, 'Przy powodzie „inne” wpisz dopisek (o co chodzi).')
-            return render(request, 'wonta/zakonczoucznia.html', {'uczen': uczen, 'powod{': Uczen.POWODY_ARCHIWUM})
+            return render(request, 'konta/zakoncz_uczna.html ', {'uczen': uczen, 'powody': Uczen.POWODY_ARCHIWUM})
         odwolane = zwolnij_blokady_ucznia(uczen)
 
         uczen.zakonczona = True
@@ -1600,6 +1600,18 @@ def przelacz_konto(request, user_id):
         ]
 
     if request.method == 'POST':
+        if przyszle_lekcje:
+            uczniowie_txt = ', '.join(sorted({
+                f'{l.uczen.imie_ucznia} {l.uczen.nawisko_ ({timezone.localtime(l.data):%d.%m %H:%M})'
+                for l in przyszle_lekcje
+            }))
+            messages.error(
+                request,
+                f'Korepetytor {uzytkownik.nauczyciel.imie} {uzytkownik.nauczyciel.nazwisko} ma jeszcze '
+                f'{len(przyszle_lekcje)} przyszłych lekcji: {uczniowie_txt}. '
+                'Najpierw przepnij uczniów do innego korepetytora (karta ucznia), dopiero potem dezaktywuj konto.',
+            )
+            return redirect('uzytkownicy')
         uzytkownik.is_active = False
         uzytkownik.save(update_fields=['is_active'])
         # konto korepetytora wyłączone -> jego karta też nieaktywna (inaczej "znika" bez śladu)
