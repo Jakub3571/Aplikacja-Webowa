@@ -2508,7 +2508,7 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
     Setter: prowizja = (uczniowie z odbytą 1. lekcją Z FEEDBACKIEM w tym miesiącu) × stawka_1lekcja
             + (ci z nich na fanpage) × stawka_fanpage. Stawki z Ustawień."""
     # stawki prowizji dla miesiąca: jeśli miesiąc został zamknięty (snapshot), liczymy
-    # ze stawki obowiązującej wtedy; inaczej z obecnych ustawienia
+    # ze stawki obowiązującej wtedy; inaczej z obecnych ustawienia
     stawki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
     rozliczenia = []
     for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):

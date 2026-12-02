@@ -546,7 +546,7 @@ class UstawieniaProwizji(models.Model):
 
 class StawkiProwizjiMiesiaca(models.Model):
     """Zamrożone stawki prowizji dla miesiąca — raport za zamknięty miesiąc
-    liczy się zawsze ze stawki obowi�zującej wtedy (a nie z obecnych ustawień)."""
+    liczy się zawsze ze stawki obowi�zującej wtedy (a nie z obecnych ustawień)."""
 
     rok = models.PositiveIntegerField('rok')
     miesiac = models.PositiveSmallIntegerField('miesiąc')
