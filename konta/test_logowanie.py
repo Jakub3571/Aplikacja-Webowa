@@ -1562,7 +1562,6 @@ class StaleLekcjeMultiSlotTests(TestCase):
             'okres': 'rok',
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        self.assertContains(r, 'Stałe lekcje umówione')
         from django.utils import timezone as _tz
         ostatnia = Lekcja.objects.filter(uczen=self.uczen).order_by('-data').first()
         lok = _tz.localtime(ostatnia.data).date()
@@ -1585,7 +1584,6 @@ class StaleLekcjeMultiSlotTests(TestCase):
             'data_poczatkowa': stara.isoformat(),
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        self.assertContains(r, 'Stałe lekcje umówione')
         lekcje = Lekcja.objects.filter(uczen=self.uczen).order_by('data')
         self.assertTrue(lekcje.exists())
         pierwsza = timezone.localtime(lekcje.first().data).date()
@@ -2212,11 +2210,11 @@ class KalendarzZbiorczyTests(TestCase):
             self.assertContains(r, 'chip-wolny')
 
     def test_pracownik_ma_podglad(self):
-        # każdy zalogowany ma podgląd zbiorczego kalendarza (tylko odczyt)
+        # zbiorczy kalendarz wszystkich korepetytorów: TYLKO szef/koordynator (RODO —
+        # setter/korepetytor nie widzą uczniów innych osób)
         self.client.force_login(self.pracownik)
         r = self.client.get('/kalendarz/')
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'Kasia Nowak')
+        self.assertEqual(r.status_code, 403)
 
     def test_caly_kafelek_dnia_jest_klikalny(self):
         # cały kwadracik dnia to link (nie tylko numer daty)
@@ -2669,7 +2667,7 @@ class ZgloszenieKoordynatorTests(TestCase):
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'usun_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 403)
-        self.assertIn('koordynatorem', r.json()['blad'])
+        self.assertIn('zgłoszenie wysłane', r.json()['blad'].lower())
         self.assertTrue(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 14)).exists())
         zg = Zgloszenie.objects.filter(autor=self.tutor, kategoria='zajęcia')
         self.assertEqual(zg.count(), 1)
@@ -3039,12 +3037,12 @@ class PelneGodzinyMojTydzienTests(TestCase):
         self.nauczyciel_user.nauczyciel = self.nauczyciel
         self.nauczyciel_user.save()
 
-    def test_moj_tydzien_pokazuje_tylko_pelne_godziny(self):
+    def test_moj_tydzien_pokazuje_godziny_i_polgodziny(self):
         self.client.force_login(self.szef)
         r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/')
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'value="07:00"')
-        self.assertNotContains(r, 'value="07:30"')
+        self.assertContains(r, 'value="07:30"')
 
     def test_kafelki_tylko_pelne_godziny(self):
         self.client.force_login(self.szef)

@@ -2585,7 +2585,7 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
         rozliczenia.append({
             'nauczyciel': nauczyciel,
             'liczba_uczniow': len(jego_uczniowie),
-            'liczba_zaplaconych': len(zaplacone_uczniowie),
+            'liczba_zaplaconych': len([u for u in jego_uczniowie if u.zaplacone]),
             'liczba_odbytych': liczba_odbytych,
             'kwota': kwota,
         })
