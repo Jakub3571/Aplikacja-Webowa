@@ -1267,8 +1267,8 @@ def usun_ucznia(request, uczen_id):
             uczen.powod_archiwum = 'inne'
             uczen.powod_archiwum_inne = 'Usunięcie z listy przez szefa — dane zachowane w archiwum.'
             uczen.save(update_fields=['zakonczona', 'zakonczona_kiedy', 'powod_archiwum', 'powod_archiwum_inne'])
-            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'Uczeń {imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty).', uczen)
-            messages.info(request, f'Uczeń {imie} ma lekcje lub wpłaty — trafił do Archiwum (nie został skasowany).')
+            zaloguj_zmiane(request.user, 'zakonczono_wspolprace', f'Uczeń {imie} — zarchiwizowany przy „usuwaniu” (ma lekcje/wpłaty; odwołano {odwolane} przyszłych lekcji).', uczen)
+            messages.info(request, f'Uczeń {imie} ma lekcje lub wpłaty — trafił do Archiwum (nie zostabł skasowany; odwołano {odwolane} przyszłych lekcji.')'))
         else:
             zwolnij_blokady_ucznia(uczen)
             zaloguj_zmiane(request.user, 'usunieto_ucznia', f'Uczeń {imie} — usunięty wraz z lekcjami.', uczen)
