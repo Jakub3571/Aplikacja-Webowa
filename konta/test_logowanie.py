@@ -1171,10 +1171,16 @@ class LekcjeCykliczneTests(TestCase):
 
 
 
+    def test_pracownik_widzi_tylko_swoich_uczniow(self):
+        Uczen.objects.create(
+            pierwsza_lekcja=timezone.now() + timedelta(days=2),
+            przedmiot='fizyka', poziom='srednia podstawa',
+            imie_ucznia='Ola', nazwisko_rodzica='Wiśniewska', rodzic='Ala Wiśniewska',
             telefon_glowny='600100200', email_glowny='ola@f.pl',
             telefon_dodatkowy='600300400', email_dodatkowy='r@f.pl',
             korepetytor='Jan Kowalski', notatka_od_rodzica='ok',
             kto_umowil='Admin', umowil=self.admin,
+        )
         
         self.client.force_login(self.pracownik)
         r = self.client.get('/lekcje/')
@@ -2809,7 +2815,7 @@ class UsuwanieTylkoSzefTests(TestCase):
         self.assertFalse(Lekcja.objects.filter(pk=self.lekcja.id).exists())
         self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=self.dzien_blokady).exists())
 
-    def test_umawiajacy_widzi_tylko_edycje_bez_przynisku_zakoncz(self):
+    def test_umawiajacy_widzi_tylko_edycje_bez_przycisku_zakoncz(self):
         self.client.force_login(self.umawiajacy)
         r = self.client.get('/lekcje/')
         self.assertEqual(r.status_code, 200)

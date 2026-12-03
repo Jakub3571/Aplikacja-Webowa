@@ -168,7 +168,7 @@ class PanelSetteraTests(TestCase):
         # runda 3 (punkt 14): wybór miesiąca ograniczony do poprzedniego / bieżącego / następnego —
         # miesiąc sprzed 75 dni wraca do BIEŻĄCEGO (Ola się nie pokazuje, Kasia tak)
         self.client.force_login(self.setter)
-        # Kasia ma termin w bieżącym miesiącu (niezaleŻ�ne od dnia miesiąca)
+        # Kasia ma termin w bieżącym miesiącu (niezależnie od dnia miesiąca)
         self.uczen.pierwsza_lekcja = timezone.now()
         self.uczen.save(update_fields=['pierwsza_lekcja'])
         stary = Uczen.objects.create(
@@ -185,14 +185,14 @@ class PanelSetteraTests(TestCase):
         self.assertContains(r, 'Kasia')
         self.assertNotContains(r, 'Ola')
         stary_m = timezone.localtime(lekcja_stara.data)
-            korepetytor='Jan Kowalski', kto_umowil='setter', umowil=self.setter,
-        )
-        lekcja_stara = self._lekcja(stary, timezone.now() - timedelta(days=75))
-        OcenaLekcji.objects.create(lekcja=lekcja_stara, odbyla_sie=True, temat='stara', skupienie=5, zadanie_domowe='-')
-        dzis = timezone.localdate()
-        r = self.client.get(f'/lekcje/?rok={dzis.year}&miesiac={dzis.month}')
+        stary_rok = (stary_m.year, stary_m.month)
+        r = self.client.get(f'/lekcje/?rok={stary_rok[0]}&miesiac={stary_rok[1]}')
+        # stary miesiąc poza dozwolonym zakresem → widok wraca do bieżącego miesiąca
         self.assertContains(r, 'Kasia')
         self.assertNotContains(r, 'Ola')
+        r = self.client.get('/lekcje/')
+        self.assertContains(r, 'rok=')
+        self.assertContains(r, 'miesiac=')
         self.assertContains(r, 'miesiac=')
 
     def test_czerwony_wiersz_po_24h(self):
