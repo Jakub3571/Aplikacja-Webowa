@@ -320,20 +320,34 @@ def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
     przesunięte o przerwę: po lekcji = koniec + przerwa (lekcja 11:50, przerwa 10 → 13:00),
     przed lekcją = start − 60 min − przerwa. Kolizja zajmuje [start, koniec + przerwa).
     Sztywne pełne godziny są TYLKO w kafelkach „Mój tydzień” u korepetytora."""
-    wynik = []
     if not nauczyciel:
-        return wynik
+        return []
+    przerwa, starty, zajete = _lekcje_nauczyciela_dnia(nauczyciel, dzien, pomijaj_uczen_id)
+    return _wolne_z_danych(dzien, _zakresy_dnia(nauczyciel, dzien), przerwa, starty, zajete)
+
+
+def _lekcje_nauczyciela_dnia(nauczyciel, dzien, pomijaj_uczen_id=None):
+    """Lekcje nauczyciela w dniu - JEDNO zapytanie: (przerwa, starty wszystkich
+    lekcji dnia, zajete przedzialy [start, start+60+przerwa) bez pomijanego ucznia)."""
+    nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'.strip().lower()
     przerwa = _przerwa_dnia(nauczyciel, dzien)
-    nazwa_nauczyciela = f'{nauczyciel.imie} {nauczyciel.nazwisko}'.strip().lower()
-    lekcje_starty = [
-        timezone.localtime(l.data).replace(tzinfo=None)
-        for l in Lekcja.objects.select_related('uczen', 'przedmiot_karta').filter(data__date=dzien, odwolana=False)
-        if lekcja_jest_u_nauczyciela(l, nazwa_nauczyciela)
-    ]
+    starty, zajete = [], []
+    for l in Lekcja.objects.select_related('uczen', 'przedmiot_karta').filter(data__date=dzien, odwolana=False):
+        if not lekcja_jest_u_nauczyciela(l, nazwa):
+            continue
+        s = timezone.localtime(l.data).replace(tzinfo=None)
+        starty.append(s)
+        if not (pomijaj_uczen_id and l.uczen_id == pomijaj_uczen_id):
+            zajete.append((s, s + timedelta(minutes=GODZINA_LEKCJI + przerwa)))
+    return przerwa, starty, zajete
+
+
+def _wolne_z_danych(dzien, zakresy_dnia, przerwa, lekcje_starty, zajete):
+    """Wolne godziny startu lekcji WYLACZNIE z przekazanych danych (bez zapytan do bazy)."""
+    wynik = []
     krok = timedelta(minutes=GODZINA_LEKCJI + przerwa)
-    for s, e in _zakresy_dnia(nauczyciel, dzien):
+    for s, e in zakresy_dnia:
         kandydaci = set()
-        # rytm liczony osobno dla każdego zakresu (lekcja musi kończyć się do końca zakresu)
         kandydaci.update(_rytm_zakresu(s, e, krok))
         for l_start in lekcje_starty:
             po = l_start + timedelta(minutes=GODZINA_LEKCJI + przerwa)
@@ -343,11 +357,11 @@ def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
             if s <= przed <= e:
                 kandydaci.add(przed)
         for start in sorted(kandydaci):
-            if kolizja_lekcji_nauczyciela(nauczyciel, dzien, start, przerwa_min=przerwa, pomijaj_uczen_id=pomijaj_uczen_id):
+            koniec = start + timedelta(minutes=GODZINA_LEKCJI + przerwa)
+            if any(ls < koniec and start < le for ls, le in zajete):
                 continue
             wynik.append(start.strftime('%H:%M'))
     wynik = sorted(set(wynik))
-    # dziś nie pokazujemy godzin, które już minęły (nie da się umówić lekcji w przeszłości)
     if dzien == timezone.localdate():
         teraz = timezone.localtime().replace(tzinfo=None)
         wynik = [
@@ -366,7 +380,7 @@ def _tekst_liczby_godzin(n):
     return f'wolnych {n} godzin'
 
 
-def _zakresy_wolne_dnia(nauczyciel, dzien, wolne):
+def _zakresy_wolne_dnia(nauczyciel, dzien, wolne, zakresy=None, przerwa=None):
     """Wolne podzakresy każdego zakresu dostępności dnia (panel 'Kalendarz dostępności'):
     rytm zakresu (60 min + przerwa dnia) bez zajętych slotów, wolne sloty sklejane
     w ciągłe grupy 'od–do' (pierwszy i ostatni wolny slot, np. 6:00–10:40 i 13:00–14:10,
@@ -405,16 +419,17 @@ def _tekst_liczby_godzin(n):
     return f'wolnych {n} godzin'
 
 
-def _zakresy_wolne_dnia(nauczyciel, dzien, wolne):
+def _zakresy_wolne_dnia(nauczyciel, dzien, wolne, zakresy=None, przerwa=None):
     """Wolne podzakresy każdego zakresu dostępności dnia (panel 'Kalendarz dostępności'):
     rytm zakresu (60 min + przerwa dnia) bez zajętych slotów, wolne sloty sklejane
     w ciągłe grupy 'od–do' (pierwszy i ostatni wolny slot, np. 6:00–10:40 i 13:00–14:10,
     gdy 11:50 jest zajęte). Gdy WSZYSTKIE sloty zakresu są zajęte — 'zajęte'."""
-    przerwa = _przerwa_dnia(nauczyciel, dzien)
+    if przerwa is None:
+        przerwa = _przerwa_dnia(nauczyciel, dzien)
     krok = timedelta(minutes=GODZINA_LEKCJI + przerwa)
     wolne_set = set(wolne)
     wynik = []
-    for s, e in _zakresy_dnia(nauczyciel, dzien):
+    for s, e in (zakresy if zakresy is not None else _zakresy_dnia(nauczyciel, dzien)):
         sloty = _rytm_zakresu(s, e, krok)
         wolne_sloty = [t for t in sloty if t.strftime('%H:%M') in wolne_set]
         if not wolne_sloty:
@@ -751,6 +766,12 @@ def dostepnosci_tygodnia(dni):
     po_nauczycielu = {}
     for t in terminy:
         po_nauczycielu.setdefault(t.nauczyciel_id, []).append(t)
+    # zbiorczo: lekcje calego tygodnia i przerwy dni - 2 zapytania zamiast per nauczyciel x dzien
+    lekcje_po_dniu = {}
+    for l in Lekcja.objects.select_related('uczen', 'przedmiot_karta').filter(
+            data__date__range=(dni[0], dni[-1]), odwolana=False):
+        lekcje_po_dniu.setdefault(timezone.localtime(l.data).date(), []).append(l)
+    przerwy_dni = {p.data: p.minuty for p in PrzerwaDnia.objects.filter(data__range=(dni[0], dni[-1]))}
     wynik = []
     for dzien in dni:
         wpisy = []
@@ -766,7 +787,16 @@ def dostepnosci_tygodnia(dni):
                 else:
                     zakresy.append((s, e))
             if zakresy:
-                wolne = wolne_godziny_nauczyciela(n, dzien)
+                przerwa = przerwy_dni.get(dzien) or (n.przerwa or 5)
+                nazwa_low = f'{n.imie} {n.nazwisko}'.strip().lower()
+                starty, zajete = [], []
+                for l in lekcje_po_dniu.get(dzien, []):
+                    if not lekcja_jest_u_nauczyciela(l, nazwa_low):
+                        continue
+                    s = timezone.localtime(l.data).replace(tzinfo=None)
+                    starty.append(s)
+                    zajete.append((s, s + timedelta(minutes=GODZINA_LEKCJI + przerwa)))
+                wolne = _wolne_z_danych(dzien, zakresy, przerwa, starty, zajete)
                 wpisy.append({
                     'nauczyciel': n,
                     'przedmioty': przedmioty_na_nauczyciela.get(n.id, ''),
@@ -774,7 +804,7 @@ def dostepnosci_tygodnia(dni):
                     'wolne_godziny': wolne,
                     'liczba_wolnych': len(wolne),
                     'liczba_wolnych_tekst': _tekst_liczby_godzin(len(wolne)),
-                    'zakresy_wolne': _zakresy_wolne_dnia(n, dzien, wolne),
+                    'zakresy_wolne': _zakresy_wolne_dnia(n, dzien, wolne, zakresy=zakresy, przerwa=przerwa),
                 })
         wynik.append({
             'data': dzien,
@@ -2773,7 +2803,27 @@ def lekcje(request):
     })
 
 
+def _lekcje_dane_z_listy(lekcje):
+    """Lista slownikow {y, m, d, g} z gotowej listy lekcji (bez zapytania do bazy)."""
+    wynik = []
+    for l in lekcje:
+        lok = timezone.localtime(l.data)
+        wynik.append({'y': lok.year, 'm': lok.month, 'd': f'{lok.day:02d}.{lok.month:02d}', 'g': f'{lok:%H:%M}'})
+    return wynik
 
+
+def _lekcje_tekst_z_listy(lekcje, limit_miesiecy=2):
+    """Tekst lekcji pogrupowany po miesiacu z gotowej listy (bez zapytania do bazy)."""
+    grupy = {}
+    for l in lekcje:
+        lok = timezone.localtime(l.data)
+        grupy.setdefault((lok.year, lok.month), []).append(f'{lok.day:02d}.{lok.month:02d} {lok:%H:%M}')
+    if not grupy:
+        return '-'
+    return '; '.join(
+        f'{MIESIACE[m - 1][:3]} {r}: ' + ', '.join(terminy)
+        for (r, m), terminy in sorted(grupy.items())[:limit_miesiecy]
+    )
 
 
 def _lekcje_cykliczne_tekst(uczen, limit_miesiecy=2):
@@ -3062,13 +3112,20 @@ def platnosci(request):
     dzis_plat = timezone.localdate()
     zawieszeni = list(Uczen.objects.filter(zakonczona=False, zawieszona=True))
     przeterm = przeterminowane(dzis_plat)
-    for u in (list(uczniowie_cykliczni) + list(uczniowie_pojedynczy)
-              + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)
-              + list(zawieszeni) + wszyscy_uczniowie):
+    # zbiorczo: przyszle lekcje wszystkich uczniow z listy - 1 zapytanie zamiast per uczen
+    wszyscy_na_liscie = (list(uczniowie_cykliczni) + list(uczniowie_pojedynczy)
+                         + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)
+                         + list(zawieszeni) + wszyscy_uczniowie)
+    lekcje_po_uczniu = {}
+    for l in Lekcja.objects.filter(
+            uczen_id__in=[u.id for u in wszyscy_na_liscie],
+            odwolana=False, data__gte=timezone.now()).order_by('data'):
+        lekcje_po_uczniu.setdefault(l.uczen_id, []).append(l)
+    for u in wszyscy_na_liscie:
         u.saldo = saldo_ucznia(u, dzis_plat)
-        u.lekcje_dane = _lekcje_cykliczne_dane(u)
+        u.lekcje_dane = _lekcje_dane_z_listy(lekcje_po_uczniu.get(u.id, []))
         u.lekcje_json = json.dumps(u.lekcje_dane, ensure_ascii=False)
-        u.lekcje_cykliczne_tekst = _lekcje_cykliczne_tekst(u)   # pierwszy miesiąc jako tekst (fallback bez JS)
+        u.lekcje_cykliczne_tekst = _lekcje_tekst_z_listy(lekcje_po_uczniu.get(u.id, []))
     return render(request, 'konta/platnosci.html', {
         'czy_szef': czy_szef(request.user),
         'uczniowie_cykliczni': uczniowie_cykliczni,
