@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import re
+import sys
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -439,10 +440,7 @@ def _etap_ucznia(uczen):
     'do_potwierdzenia' — najnowsza lekcja po swoim terminie, korepetytor jeszcze
     nie wypełnił formularza po lekcji;
     'odbyla' / 'nie_odbyla' — wg odpowiedzi korepetytora na pyt. 1."""
-    ostatnia = (
-        Lekcja.objects.filter(uczen=uczen, data__lt=timezone.now())
-        .order_by('-data').first()
-    )
+    ostatnia = Lekcja.objects.filter(uczen=uczen).order_by('-data').first()
     if ostatnia is None:
         return 'nowy'
     if ostatnia.odwolana:
@@ -451,6 +449,9 @@ def _etap_ucznia(uczen):
         if Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=timezone.now()).exists():
             return 'nowy'
         return 'nie_odbyla'
+    if ostatnia.data >= timezone.now():
+        # najnowsza lekcja jeszcze się nie odbyła — uczeń nadal „nowy”
+        return 'nowy'
     ocena = OcenaLekcji.objects.filter(lekcja=ostatnia).first()
     if ocena is None or ocena.odbyla_sie is None:
         return 'do_potwierdzenia'
@@ -495,12 +496,13 @@ def godzina_w_przerwie(nauczyciel, dzien, godzina_start, uczen_id=None):
     Przerwa to luka między blokami zajęć wyliczana wg planu dnia."""
     if not nauczyciel:
         return False
-    wpis = PrzerwaDnia.objects.filter(nauczyciel=nauczyciel, data=dzien).first()
-    if not wpis or not wpis.minuty:
+    # ta sama przerwa co w rytmie dnia (_przerwa_dnia): wpis dnia albo domyślna nauczyciela
+    minuty = _przerwa_dnia(nauczyciel, dzien)
+    if not minuty:
         return False
     # przerwy liczone per zakres — tak samo jak rytm w wolne_godziny_nauczyciela:
     # między kolejnymi slotami jednego zakresu; początek kolejnego zakresu NIE jest przerwą
-    krok = timedelta(minutes=GODZINA_LEKCJI + wpis.minuty)
+    krok = timedelta(minutes=GODZINA_LEKCJI + minuty)
     for s, e in _zakresy_dnia(nauczyciel, dzien):
         sloty = _rytm_zakresu(s, e, krok)
         for i, t in enumerate(sloty):
@@ -784,6 +786,12 @@ def dostepnosci_tygodnia(dni):
     return wynik
 
 
+def _uniewaznij_dostepnosc():
+    """Podbija wersję cache'u tygodnia dostępności — wywoływane po każdej zmianie
+    dostępności / lekcji, żeby panel „Kalendarz dostępności” pokazał świeże dane."""
+    cache.set('dost_ver', int(cache.get('dost_ver', 1)) + 1, None)
+
+
 def _kontekst_dostepnosci(request):
     """Tydzień (pon–nd) do panelu „Kalendarz dostępności” w Uczniowie — wybór przez ?rok=&miesiac=&dzien=."""
     dzis = date.today()
@@ -797,12 +805,18 @@ def _kontekst_dostepnosci(request):
         start = dzis
     poniedzialek = start - timedelta(days=start.weekday())
     dni = [poniedzialek + timedelta(days=i) for i in range(7)]
-    return {
-        'tydzien_dostepnosci': dostepnosci_tygodnia(dni),
-        'zakres_tygodnia': f'{poniedzialek:%d.%m} – {dni[-1]:%d.%m.%Y}',
-        'poprzedni_tydzien': poniedzialek - timedelta(days=7),
-        'nastepny_tydzien': poniedzialek + timedelta(days=7),
-    }
+    klucz = None if 'test' in sys.argv else f'dostepnosc_tydzien_{cache.get("dost_ver", 1)}_{poniedzialek}'
+    wynik = cache.get(klucz) if klucz else None
+    if wynik is None:
+        wynik = {
+            'tydzien_dostepnosci': dostepnosci_tygodnia(dni),
+            'zakres_tygodnia': f'{poniedzialek:%d.%m} – {dni[-1]:%d.%m.%Y}',
+            'poprzedni_tydzien': poniedzialek - timedelta(days=7),
+            'nastepny_tydzien': poniedzialek + timedelta(days=7),
+        }
+        if klucz:
+            cache.set(klucz, wynik, 60)
+    return wynik
 
 
 @login_required
