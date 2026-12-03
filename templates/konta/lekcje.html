@@ -156,7 +156,7 @@
                 <p><strong>Skupienie:</strong> {{ w.ocena.skupienie|default:"—" }}/5{% if w.ocena.skupienie_wyjasnienie %} — {{ w.ocena.skupienie_wyjasnienie }}{% endif %}</p>
                 <p><strong>Dobrze:</strong> {{ w.ocena.dobrze_poszlo|default:"—" }}</p>
                 <p><strong>Nie poszło:</strong> {{ w.ocena.nie_poszlo|default:"—" }}</p>
-                <p><strong>Zadamie domowe:</strong> {{ w.ocena.zadanie_domowe|default:"—" }}</p>
+                <p><strong>Zadanie domowe:</strong> {{ w.ocena.zadamie_domowe|default:"—" }}</p>
                 {% if w.ocena.wypelnil %}
                 <p><strong>Potwierdził:</strong> {{ w.ocena.wypelnil.get_full_name|default:w.ocena.wypelnil.username }}{% if w.ocena.wypelnil.nauczyciel_id %} (korepetytor){% else %} (setter — przycisk){% endif %}</p>
                 {% endif %}
@@ -205,7 +205,11 @@
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
-            <td>{{ w.ocena.get_powod_nieodbycia_display|default:"—" }}</td>
+            <td>
+  {{ w.ocena.get_powod_nieodbycia_display|default:"—" }}
+  {% if w.odwolana %}<br><span class="odznaka-odwolania">lekcja odwołana</span>{% endif %}
+  {% if w.ocena.wypelnil %}<br><small>Potwierdził: {{ w.ocena.wypelnil.get_full_name|default:w.ocena.wypelnil.username }}</small>{% endif %}
+</td>
             {% if moze_akcje %}
             <td>
               <button type="button" class="przycisk-maly umow-toggle" data-target="ponownie-{{ w.lekcja.id }}">🔁 Umów ponownie</button>

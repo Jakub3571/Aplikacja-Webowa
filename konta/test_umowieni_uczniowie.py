@@ -165,27 +165,34 @@ class PanelSetteraTests(TestCase):
         self.assertEqual(timezone.localtime(lekcja.data).date(), dzien2)
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba_lekcji)
     def test_wybor_miesiaca(self):
+        # runda 3 (punkt 14): wybór miesiąca ograniczony do poprzedniego / bieżącego / następnego —
+        # miesiąc sprzed 75 dni wraca do BIEŻĄCEGO (Ola się nie pokazuje, Kasia tak)
         self.client.force_login(self.setter)
+        # Kasia ma termin w bieżącym miesiącu (niezaleŻ�ne od dnia miesiąca)
+        self.uczen.pierwsza_lekcja = timezone.now()
+        self.uczen.save(update_fields=['pierwsza_lekcja'])
         stary = Uczen.objects.create(
-            pierwsza_lekcja=timezone.now() - timedelta(days=60),
+            pierwsza_lekcja=timezone.now() - timedelta(days=75),
             przedmiot='fizyka', poziom='podstawowka', szkola='SP 2',
             imie_ucznia='Ola', nazwisko_rodzica='Wis', rodzic='Ala Wis',
             telefon_glowny='600200300', email_glowny='ola@f.pl',
             korepetytor='Jan Kowalski', kto_umowil='setter', umowil=self.setter,
         )
-        lekcja_stara = self._lekcja(stary, timezone.now() - timedelta(days=60))
+        lekcja_stara = self._lekcja(stary, timezone.now() - timedelta(days=75))
         OcenaLekcji.objects.create(lekcja=lekcja_stara, odbyla_sie=True, temat='stara', skupienie=5, zadanie_domowe='-')
-        kasia_m = timezone.localtime(self.uczen.pierwsza_lekcja)
-        r = self.client.get(f'/lekcje/?rok={kasia_m.year}&miesiac={kasia_m.month}')
+        dzis = timezone.localdate()
+        r = self.client.get(f'/lekcje/?rok={dzis.year}&miesiac={dzis.month}')
         self.assertContains(r, 'Kasia')
         self.assertNotContains(r, 'Ola')
         stary_m = timezone.localtime(lekcja_stara.data)
-        stary_rok = (stary_m.year, stary_m.month)
-        r = self.client.get(f'/lekcje/?rok={stary_rok[0]}&miesiac={stary_rok[1]}')
-        self.assertContains(r, 'Ola')
-        self.assertNotContains(r, 'Kasia')
-        r = self.client.get('/lekcje/')
-        self.assertContains(r, 'rok=')
+            korepetytor='Jan Kowalski', kto_umowil='setter', umowil=self.setter,
+        )
+        lekcja_stara = self._lekcja(stary, timezone.now() - timedelta(days=75))
+        OcenaLekcji.objects.create(lekcja=lekcja_stara, odbyla_sie=True, temat='stara', skupienie=5, zadanie_domowe='-')
+        dzis = timezone.localdate()
+        r = self.client.get(f'/lekcje/?rok={dzis.year}&miesiac={dzis.month}')
+        self.assertContains(r, 'Kasia')
+        self.assertNotContains(r, 'Ola')
         self.assertContains(r, 'miesiac=')
 
     def test_czerwony_wiersz_po_24h(self):

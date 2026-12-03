@@ -622,6 +622,11 @@ input[type="radio"], input[type="checkbox"] {
   font-size: 0.75rem; font-weight: 700; line-height: 1.4;
 }
 
+.odznaka-odwolania {
+  display: inline-block; background: #b45309; color: #fff; border-radius: 999px; padding: 0 0.45rem;
+  font-size: 0.75rem; font-weight: 700; line-height: 1.4;
+}
+
 .zgloszenia-float {
   position: fixed; top: 0.6rem; right: 0.4rem; z-index: 1200; background: var(--karta, #fff);
   border: 1px solid var(--ramka, #e2e8f0); border-radius: 8px; padding: 0.2rem 0.6rem; font-weight:

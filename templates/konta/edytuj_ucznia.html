@@ -26,7 +26,8 @@
     </ul>
   </div>
   {% endif %}
-  <form method="post" class="formularz" id="formularz-ucznia" onsubmit="var b=this.querySelector('button[type=submit]'); if(b){b.disabled=true; b.textContent='Zapisywanie...';}">
+  <form method="post" class="formularz" id="formularz-ucznia"
+    onsubmit="var b=this.querySelector('button[type=submit]'); if(b){b.disabled=true;}">
     {% csrf_token %}
     <label for="{{ form.data_pierwszej_lekcji.id_for_label }}">Data 1. lekcji <span class="podpowiedz">(zostaw puste, aby nie zmieniać terminu)</span></label>
     {{ form.data_pierwszej_lekcji }}
@@ -51,7 +52,9 @@
     {{ form.rodzic }}
 
     <label for="{{ form.szkola.id_for_label }}">Szkoła (opcjonalnie)</label>
-    {{ form.szkola }} {% if form.szkola.help_text %}<p class="podpowiedz">{{ form.szkola.help_text }}</p>{% endif %}
+    {{ form.szkola }}
+    {% if form.szkola.help_text %}<p class="podpowiedz">{{ form.szkola.help_text }}</p>{% endif %}
+
     <label for="{{ form.telefon_glowny.id_for_label }}">Telefon główny (opcjonalnie)</label>
     {{ form.telefon_glowny }}
 

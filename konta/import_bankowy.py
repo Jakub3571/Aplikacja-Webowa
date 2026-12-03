@@ -172,7 +172,7 @@ def _stem(token):
 
 def _pasuje(nazwa, tekst):
     """Czy wszystkie słowa nazwy (po rdzeniu) występują w tekście?
-    Każdy token o długości >= 2 musi być w tekście ORAZ przynajmniej jeden
+    Każdy token o długości >= 2 musi być w tekście ORA* przynajmniej jeden
     token o długości >= 3 — inaczej nazwy typu „R2 U3” pasowałyby do wszystkiego."""
     dopasowane = 0
     for token in norm_tekst(nazwa).split():

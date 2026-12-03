@@ -1152,6 +1152,7 @@ class LekcjeCykliczneTests(TestCase):
         self.admin = Pracownik.objects.create_superuser('admin', 'a@f.pl', 'Sup3rHaslo!')
         self.pracownik = Pracownik.objects.create_user('prac', 'p@f.pl', 'Sup3rHaslo!')
         self.uczen = Uczen.objects.create(
+            pierwsza_lekcja=timezone.now(),
             pierwsza_lekcja='2026-10-06T17:00',
             przedmiot='matematyka', poziom='srednia podstawa',
             imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
@@ -1169,11 +1170,14 @@ class LekcjeCykliczneTests(TestCase):
             )
             d += timedelta(days=1)
 
-    def test_pracownik_widzi_tylko_swoich_uczniow(self):
-        Uczen.objects.create(
-            pierwsza_lekcja='2026-10-07T17:00',
-            przedmiot='fizyka', poziom='srednia podstawa',
-            imie_ucznia='Ola', nazwisko_rodzica='Wiśniewska', rodzic='Ala Wiśniewska',
+}
+
+.odznaka-odwolania {
+  display: inline-block; background: #b45309; color: #fff; border-radius: 999px; padding: 0 0.45rm;
+  font-size: 0.75rm; font-weight: 700; line-height: 1.4;
+}
+-.zgloszenia-float {
+  osition: fixed; top: 0.6rem; right: 0.4rem; ziindex: 1200; background: var(--karta, #fff);
             telefon_glowny='600100200', email_glowny='ola@f.pl',
             telefon_dodatkowy='600300400', email_dodatkowy='r@f.pl',
             korepetytor='Jan Kowalski', notatka_od_rodzica='ok',
@@ -2744,8 +2748,10 @@ class UsuwanieTylkoSzefTests(TestCase):
         self.koord.save()
         self.umawiajacy = Pracownik.objects.create_user('umawiacz', 'u@f.pl', 'Sup3rHaslo!')
         self.nauczyciel = Nauczyciel.objects.create(imie='Anna', nazwisko='Kowalska', email='anna@k.pl')
+        # fixture'y w BIEŻĄCYM miesiącu (widok /lekcje/ pokazuje tylko 3 miesiące: poprz/bieżący/nast)
+        self.dzien_blokady = timezone.localdate()
         self.uczen = Uczen.objects.create(
-            pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 14, 14)),
+            pierwsza_lekcja=timezone.make_aware(datetime.combine(self.dzien_blokady, time(14, 0))),
             przedmiot='matematyka', poziom='podstawa', szkola='SP 1',
             imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
             telefon_glowny='600', email_glowny='e@f.pl', telefon_dodatkowy='',
@@ -2755,11 +2761,11 @@ class UsuwanieTylkoSzefTests(TestCase):
             uczen=self.uczen, przedmiot='fizyka', poziom='rozszerzenie', korepetytor='Anna Kowalska',
         )
         self.lekcja = Lekcja.objects.create(
-            uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 15)),
+            uczen=self.uczen, data=timezone.make_aware(datetime.combine(self.dzien_blokady, time(15, 0))),
             przedmiot_karta=self.karta,
         )
         Dostepnosc.objects.create(
-            nauczyciel=self.nauczyciel, data_od=date(2026, 10, 14), data_do=date(2026, 10, 14),
+            nauczyciel=self.nauczyciel, data_od=self.dzien_blokady, data_do=self.dzien_blokady,
             godzina_od=time(15, 0), godzina_do=time(16, 0),
         )
 
@@ -2808,9 +2814,9 @@ class UsuwanieTylkoSzefTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertFalse(PrzedmiotUcznia.objects.filter(pk=self.karta.id).exists())
         self.assertFalse(Lekcja.objects.filter(pk=self.lekcja.id).exists())
-        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 14)).exists())
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=self.dzien_blokady).exists())
 
-    def test_umawiajacy_widzi_tylko_edycje_bez_przycisku_zakoncz(self):
+    def test_umawiajacy_widzi_tylko_edycje_bez_przynisku_zakoncz(self):
         self.client.force_login(self.umawiajacy)
         r = self.client.get('/lekcje/')
         self.assertEqual(r.status_code, 200)
@@ -2857,7 +2863,7 @@ class PlatnosciHistoriaTests(TestCase):
     def setUp(self):
         self.szef = Pracownik.objects.create_superuser('admin', 'a@f.pl', 'Sup3rHaslo!')
         self.uczen = Uczen.objects.create(
-            pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 14, 14)),
+            pierwsza_lekcja=timezone.now() - timedelta(hours=2),
             przedmiot='matematyka', poziom='podstawa', szkola='SP 1',
             imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
             telefon_glowny='600', email_glowny='e@f.pl', telefon_dodatkowy='',
@@ -2893,8 +2899,8 @@ class PlatnosciHistoriaTests(TestCase):
         self.assertIn(b'Kasia Nowak', r.content)
 
     def test_raport_nie_usuwa_lekcji_uczen_zostaje_w_zakladce_lekcje(self):
-        Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 14)))
-        Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 21, 14)))
+        Lekcja.objects.create(uczen=self.uczen, data=timezone.now() - timedelta(days=2))
+        Lekcja.objects.create(uczen=self.uczen, data=timezone.now() - timedelta(days=1))
         przed = Lekcja.objects.filter(uczen=self.uczen).count()
         self.client.post('/platnosci/', {'wyslij_raport': '1', 'email_raportu': 'biuro@f.pl'})
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), przed)
