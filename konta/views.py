@@ -1248,10 +1248,75 @@ def edytuj_ucznia(request, uczen_id):
         stary_korepetytor = uczen.korepetytor
         if form.is_valid():
             zapisany = form.save(commit=False)
+            stary_termin = uczen.pierwsza_lekcja
             zapisany.pierwsza_lekcja = form.cleaned_data.get('pierwsza_lekcja') or uczen.pierwsza_lekcja
             zmienione = ', '.join(form.changed_data) or 'brak zmian'
             zaloguj_zmiane(request.user, 'edycja_ucznia', f'{zapisany.imie_ucznia} {zapisany.nazwisko_rodzica} — zmienione pola: {zmienione}.', zapisany)
             zapisany.save()
+            # zmiana terminu 1. lekcji: przesuwamy GŁÓWNĄ lekcję ucznia (przedmiot główny)
+            # i blokadę godziny u korepetytora — nowy termin musi być wolny
+            nowy_termin = zapisany.pierwsza_lekcja
+            if nowy_termin and stary_termin and nowy_termin != stary_termin:
+                nauczyciel = nauczyciel_z_korepetytora(zapisany.korepetytor)
+                nowy_start = timezone.localtime(nowy_termin).replace(tzinfo=None)
+                etykieta = nowy_start.strftime('%H:%M')
+                wolne = (
+                    wolne_godziny_nauczyciela(nauczyciel, nowy_start.date(), pomijaj_uczen_id=uczen.id)
+                    if nauczyciel else []
+                )
+                if nauczyciel and etykieta not in wolne:
+                    # odrzucamy nowy termin z dokładną przyczyną — stary zostaje bez zmian
+                    koniec_lekcji = nowy_start + timedelta(minutes=GODZINA_LEKCJI)
+                    w_zakresie = any(
+                        s <= nowy_start and koniec_lekcji <= e
+                        for s, e in _zakresy_dnia(nauczyciel, nowy_start.date())
+                    )
+                    if not w_zakresie:
+                        powod = 'godzina poza jego zaznaczonymi godzinami tego dnia'
+                    elif kolizja_lekcji_nauczyciela(nauczyciel, nowy_start.date(), nowy_start, pomijaj_uczen_id=uczen.id):
+                        powod = 'koliduje z jego inną lekcją (albo przerwą po niej)'
+                    elif godzina_w_przerwie(nauczyciel, nowy_start.date(), nowy_start.time(), uczen_id=uczen.id):
+                        powod = 'wypada w przerwie między jego lekcjami tego dnia'
+                    else:
+                        powod = 'inna przyczyna — sprawdź jego „Mój tydzień”'
+                    messages.error(
+                        request,
+                        f'Nie można przesunąć lekcji na {nowy_start:%d.%m.%Y %H:%M} — {powod}. '
+                        'Termin 1. lekcji został bez zmian.',
+                    )
+                    zapisany.pierwsza_lekcja = stary_termin
+                    zapisany.save(update_fields=['pierwsza_lekcja'])
+                else:
+                    lekcja = (
+                        Lekcja.objects.filter(uczen=uczen, przedmiot_karta__isnull=True)
+                        .order_by('data').first()
+                    )
+                    if lekcja:
+                        stara = timezone.localtime(lekcja.data)
+                        if nauczyciel:
+                            Dostepnosc.objects.filter(
+                                nauczyciel=nauczyciel,
+                                data_od=stara.date(),
+                                godzina_od=stara.time(),
+                            ).delete()
+                        lekcja.data = nowy_termin
+                        lekcja.save(update_fields=['data'])
+                        if nauczyciel:
+                            Dostepnosc.objects.get_or_create(
+                                nauczyciel=nauczyciel,
+                                data_od=nowy_start.date(),
+                                data_do=nowy_start.date(),
+                                godzina_od=nowy_start.time(),
+                                godzina_do=(datetime.combine(date(2000, 1, 1), nowy_start.time()) + timedelta(minutes=GODZINA_LEKCJI)).time(),
+                            )
+                        zaloguj_zmiane(
+                            request.user, 'przesunieto_lekcje',
+                            f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — lekcja przesunięta z edycji ucznia: '
+                            f'{stara:%d.%m.%Y %H:%M} → {nowy_start:%d.%m.%Y %H:%M}.',
+                            uczen,
+                        )
+                        messages.info(request, f'Przesunięto lekcję na {nowy_start:%d.%m.%Y %H:%M}.')
+                        _uniewaznij_dostepnosc()
             # zmiana korepetytora: zwalniamy blokady godzin u poprzedniego
             if stary_korepetytor and stary_korepetytor.strip().lower() != (zapisany.korepetytor or '').strip().lower():
                 stary = nauczyciel_z_korepetytora(stary_korepetytor)
@@ -1274,18 +1339,33 @@ def edytuj_ucznia(request, uczen_id):
             messages.success(request, f'Dane ucznia {uczen.imie_ucznia} zostały zaktualizowane.')
             return redirect('lekcje')
     else:
-        godzina = uczen.pierwsza_lekcja.strftime('%H:%M') if uczen.pierwsza_lekcja else ''
+        # czas LOKALNY (timezone.localtime) — UTC przesuwało godzinę o -1 przy każdym zapisie
+        if uczen.pierwsza_lekcja:
+            lok = timezone.localtime(uczen.pierwsza_lekcja)
+            godzina = lok.strftime('%H:%M')
+            data_pierwsza = lok.date()
+        else:
+            godzina = ''
+            data_pierwsza = None
         form = FormularzUcznia(
             instance=uczen,
             przedmiot=uczen.przedmiot,
             poziom=uczen.poziom,
             initial={
-                'data_pierwszej_lekcji': uczen.pierwsza_lekcja.date() if uczen.pierwsza_lekcja else None,
+                'data_pierwszej_lekcji': data_pierwsza,
                 'godzina_pierwszej_lekcji': godzina,
             },
         )
         if uczen.korepetytor and uczen.korepetytor not in [w for w, _ in form.fields['korepetytor'].choices]:
             form.fields['korepetytor'].choices += [(uczen.korepetytor, uczen.korepetytor)]
+        # w edycji lista godzin = wolne godziny korepetytora tego dnia + aktualna godzina ucznia
+        if uczen.pierwsza_lekcja and uczen.korepetytor and data_pierwsza:
+            nauczyciel = nauczyciel_z_korepetytora(uczen.korepetytor)
+            if nauczyciel:
+                wolne = wolne_godziny_nauczyciela(nauczyciel, data_pierwsza, pomijaj_uczen_id=uczen.id)
+                if godzina and godzina not in wolne:
+                    wolne = wolne + [godzina]
+                form.fields['godzina_pierwszej_lekcji'].choices = [(h, h) for h in sorted(wolne)]
 
     return render(request, 'konta/edytuj_ucznia.html', {
         'form': form,
