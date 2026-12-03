@@ -2357,6 +2357,8 @@ def kalendarz_dane(request, nauczyciel_id):
                      f'(tylko ten jeden termin; cykl bez zmian).')
     else:
         return JsonResponse({'blad': 'Nieznana akcja.'}, status=400)
+    # każda udana akcja zmienia dostępność/lekcje — unieważniamy cache tygodnia
+    _uniewaznij_dostepnosc()
     zaznaczone = set()
     for termin in Dostepnosc.objects.filter(nauczyciel=nauczyciel, data_od=dzien_data):
         start = datetime.combine(dzien_data, termin.godzina_od)
@@ -2469,6 +2471,7 @@ def lekcje(request):
             godzina_od=godzina,
             godzina_do=(datetime.combine(date(2000, 1, 1), godzina) + timedelta(minutes=GODZINA_LEKCJI)).time(),
         )
+        _uniewaznij_dostepnosc()
         messages.success(
             request,
             f'Zapisano lekcję: {uczen.imie_ucznia} {uczen.nazwisko_rodzica} — {dzien:%d.%m.%Y} o {etykieta} (godzina zablokowana).',
@@ -2571,7 +2574,8 @@ def lekcje(request):
                 # i bez dokładania kolejnej — także przy drugim kliknięciu)
                 stary_termin = timezone.localtime(lekcja_stara.data)
                 byla_pierwsza = (uczen.pierwsza_lekcja is not None
-                                 and timezone.localtime(uczen.pierwsza_lekcja) == stary_termin)
+                                 and timezone.localtime(uczen.pierwsza_lekcja).replace(second=0, microsecond=0)
+                                 == stary_termin.replace(second=0, microsecond=0))
                 lekcja_stara.data = data_lekcji
                 lekcja_stara.odwolana = False
                 lekcja_stara.save(update_fields=['data', 'odwolana'])
@@ -2590,6 +2594,7 @@ def lekcje(request):
                 godzina_od=godzina,
                 godzina_do=(datetime.combine(date(2000, 1, 1), godzina) + timedelta(minutes=GODZINA_LEKCJI)).time(),
             )
+            _uniewaznij_dostepnosc()
             if akcja == 'umow_kolejna':
                 ostatnia = Lekcja.objects.filter(uczen=uczen, odwolana=False, data__lt=timezone.now()).order_by('-data').first()
                 if ostatnia:
@@ -2632,6 +2637,19 @@ def lekcje(request):
             miesiac = dzis.month
     except ValueError:
         rok, miesiac = dzis.year, dzis.month
+    # wybór miesiąca ograniczony do TRZECH miesięcy względem DNIA DZISIEJSZEGO:
+    # poprzedni / bieżący / następny (inny miesiąc wraca do bieżącego)
+    biezacy = (dzis.year, dzis.month)
+    if dzis.month == 12:
+        nast_m = (dzis.year + 1, 1)
+    else:
+        nast_m = (dzis.year, dzis.month + 1)
+    if dzis.month == 1:
+        poprz_m = (dzis.year - 1, 12)
+    else:
+        poprz_m = (dzis.year, dzis.month - 1)
+    if (rok, miesiac) not in (poprz_m, biezacy, nast_m):
+        rok, miesiac = biezacy
     if miesiac == 12:
         nastepny_rok, nastepny_miesiac = rok + 1, 1
     else:
@@ -2647,16 +2665,20 @@ def lekcje(request):
         etap = _etap_ucznia(u)
         if etap == 'nowy':
             ref = timezone.localtime(u.pierwsza_lekcja) if u.pierwsza_lekcja else None
-            wiersz = {'uczen': u, 'lekcja': None, 'lekcja_data': ref, 'ocena': None, 'czerwony': False}
+            wiersz = {'uczen': u, 'lekcja': None, 'lekcja_data': ref, 'ocena': None, 'czerwony': False, 'odwolana': False}
         else:
-            lekcja = Lekcja.objects.filter(uczen=u, data__lt=teraz).order_by('-data').first()
+            # najnowsza lekcja ogółem (ta sama, z której liczy _etap_ucznia)
+            lekcja = Lekcja.objects.filter(uczen=u).order_by('-data').first()
             ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first() if lekcja else None
             ref = timezone.localtime(lekcja.data) if lekcja else None
             czerwony = bool(
                 etap == 'odbyla' and ocena and ref and ref < prog_24h
                 and not (ocena.wrazenia_zebrane and ocena.oplacona and ocena.kolejna_umowiona and ocena.na_fanpage)
             )
-            wiersz = {'uczen': u, 'lekcja': lekcja, 'lekcja_data': ref, 'ocena': ocena, 'czerwony': czerwony}
+            wiersz = {
+                'uczen': u, 'lekcja': lekcja, 'lekcja_data': ref, 'ocena': ocena, 'czerwony': czerwony,
+                'odwolana': bool(lekcja and lekcja.odwolana),
+            }
             # „opłacona” zaznacza się sama, gdy saldo ucznia = 0 (jedno źródło prawdy: saldo)
             saldo_u = saldo_ucznia(u, date.today())
             wiersz['checkboxy'] = [
@@ -2780,7 +2802,7 @@ def _pierwsza_odbyta_lekcja(uczen):
     return _odbyte_z_feedbackiem(Lekcja.objects.filter(uczen=uczen)).order_by('data').first()
 
 
-def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
+def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
     """Rozliczenia za miesiąc (etap 4d).
     Korepetytor: lekcje ODBYTE Z FEEDBACKIEM korepetytora w tym miesiącu — niezależnie
     od tego, czy rodzic zapłacił (korepetytor dostaje za odbytą lekcję);
@@ -2790,8 +2812,10 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie):
     # stawki prowizji dla miesiąca: jeśli miesiąc został zamknięty (snapshot), liczymy
     # ze stawki obowiązującej wtedy; inaczej z obecnych ustawień
     stawki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
+    if wszyscy_uczniowie is None:
+        wszyscy_uczniowie = list(Uczen.objects.prefetch_related('przedmioty_ucznia'))
     rozliczenia = []
-    for nauczyciel in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie'):
+    for nauczyciel in Nauczyciel.objects.all().order_by('nazwisko', 'imie'):
         nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
         nazwa_low = nazwa.strip().lower()
         jego_uczniowie = [
@@ -3819,6 +3843,15 @@ def ocena_lekcji(request, lekcja_id):
     wlasny = nauczyciel and getattr(request.user, 'nauczyciel_id', None) == nauczyciel.id
     if not czy_szef(request.user) and not wlasny:
         raise PermissionDenied
+    # odwołana lekcja: formularza po lekcji NIE da się wypełnić (dla nikogo — też dla szefa)
+    if lekcja.odwolana:
+        messages.error(
+            request,
+            f'Lekcja {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} jest odwołana — formularza po lekcji nie można wypełnić.',
+        )
+        if getattr(request.user, 'nauczyciel_id', None):
+            return redirect('moj_tydzien')
+        return redirect('kalendarz_zbiorczy')
     # formularz dostępny dopiero PO zakończeniu lekcji — inaczej K mógłby „nabić” sobie lekcje z góry
     koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
     if koniec_lekcji > timezone.now() and not czy_szef(request.user):
