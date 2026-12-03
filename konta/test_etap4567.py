@@ -134,8 +134,8 @@ class BazaEtapy(TestCase):
         teraz = timezone.localtime().replace(tzinfo=None)
         t = (teraz - timedelta(minutes=30)).replace(second=0, microsecond=0)
         t = t.replace(minute=(t.minute // 5) * 5)
-        if t.time() < time(6, 30):
-            self.skipTest('za wcześnie, żeby mieć godzinę z przeszłości')
+        if t.date() != self.dzis or t.time() < time(6, 30):
+            self.skipTest('o tej godzinie nie da się przetestować przeszłości')
         r = self.client.post('/uczniowie/', self._dane_ucznia(
             self.dzis.isoformat(), t.strftime('%H:%M')))
         self.assertContains(r, 'Nie można umówić lekcji w przeszłości')

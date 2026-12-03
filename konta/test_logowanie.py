@@ -1290,9 +1290,10 @@ class LekcjeCykliczneTests(TestCase):
         dzis = date.today()
         # wybierz dzień i godzinę w przyszłości (slot dziś po godzinie już nie wchodzi)
         d = dzis
-        while datetime.combine(d, time(19, 15)) <= timezone.localtime().replace(tzinfo=None):
+        # 18:10 to ostatni slot rytmu przy zakresie do 20:00 (19:15 kończyłoby się 20:15)
+        while datetime.combine(d, time(18, 10)) <= timezone.localtime().replace(tzinfo=None):
             d += timedelta(days=1)
-        slot_godz = '19:15' if d == dzis else '16:00'
+        slot_godz = '18:10' if d == dzis else '16:00'
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'miesiac',
             'data_poczatkowa': d.isoformat(),
