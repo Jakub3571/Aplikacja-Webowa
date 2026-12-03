@@ -3109,7 +3109,15 @@ def uzytkownicy(request):
 
         # mail powitalny do nowego użytkownika — z Reply-To do twórcy konta
         # + jednorazowy link do ustawienia własnego hasła (jak reset hasła)
-        if nowy_uzytkownik.email:
+        email_nowego = (nowy_uzytkownik.email or '').lower()
+        if email_nowego.endswith('@konta.local'):
+            messages.warning(
+                request,
+                f'Nie wysłano powitalnego e-maila - adres {nowy_uzytkownik.email} '
+                'nie istnieje (automatyczny login@konta.local). '
+                'Uzupełnij prawdziwy e-mail w edycji konta użytkownika.'
+            )
+        elif nowy_uzytkownik.email:
             link_logowania = request.build_absolute_uri(reverse('logowanie'))
             # link do ustawienia hasla DOKLADNIE dla tego nowego konta
             from django.utils.encoding import force_bytes
