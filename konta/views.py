@@ -993,6 +993,23 @@ def uczniowie(request):
     if request.method == 'POST' and form.is_valid():
         uczen = form.save(commit=False)
         uczen.pierwsza_lekcja = form.cleaned_data['pierwsza_lekcja']
+        # ochrona przed podwójnym kliknięciem „Dodaj ucznia” (PRZED walidacją terminu —
+        # drugi raz ten sam slot kolidowałby już z lekcją zapisaną przez pierwsze kliknięcie):
+        # ten sam uczeń (imię + nazwisko + telefon) wysłany drugi raz w ciągu 15 s = duplikat
+        tel_guard = (uczen.telefon_glowny or '').strip()
+        klucz_dwuklik = (
+            f'dodano_ucznia_{request.session.session_key or request.user.id}_'
+            f'{(uczen.imie_ucznia or "").strip().lower()}_'
+            f'{(uczen.nazwisko_rodzica or "").strip().lower()}_{tel_guard}'
+        )
+        ostatnie_dodanie = cache.get(klucz_dwuklik)
+        if ostatnie_dodanie and (timezone.now() - ostatnie_dodanie).total_seconds() < 15:
+            messages.info(
+                request,
+                'Ten uczeń został już dodany przed chwilą (podwójne kliknięcie) — nie tworzę duplikatu.',
+            )
+            return redirect('uczniowie')
+        cache.set(klucz_dwuklik, timezone.now(), 30)
         # nauczyciel musi być wolny: zakres + brak kolizji z lekcjami i przerwami
         nauczyciel = nauczyciel_z_korepetytora(uczen.korepetytor)
         start_dt = timezone.localtime(uczen.pierwsza_lekcja).replace(tzinfo=None)
@@ -1008,8 +1025,11 @@ def uczniowie(request):
                          '— otwórz jego „Mój tydzień” i sprawdź, czy dzień jest dobry')
             elif kolizja_lekcji_nauczyciela(nauczyciel, start_dt.date(), start_dt):
                 powod = 'koliduje z jego inną lekcją (albo przerwą po niej)'
+            elif godzina_w_przerwie(nauczyciel, start_dt.date(), start_dt.time()):
+                powod = ('wypada w przerwie między jego lekcjami tego dnia '
+                         '— sprawdź jego „Mój tydzień” i wybierz godzinę obok przerwy')
             else:
-                powod = 'inny powód'
+                powod = 'sprawdź jego „Mój tydzień” — ten dzień może być źle wybrany'
             messages.error(
                 request,
                 f'{uczen.korepetytor} nie może przyjąć lekcji {start_dt:%d.%m.%Y} o {start_dt:%H:%M} '
@@ -1057,6 +1077,7 @@ def uczniowie(request):
                 godzina_od=start_czas,
                 godzina_do=(datetime.combine(date(2000, 1, 1), start_czas) + timedelta(minutes=GODZINA_LEKCJI)).time(),
             )
+        _uniewaznij_dostepnosc()
         messages.success(request, 'Uczeń został dodany do systemu.')
         zaloguj_zmiane(
             request.user, 'dodano_ucznia',
@@ -1073,6 +1094,12 @@ def uczniowie(request):
                 request,
                 'Do rodzica wysłano potwierdzenie zapisu: termin 1. lekcji'
                 + (' i link Meet.' if uczen.link_meet else ' (link Meet poleci osobno, gdy korepetytor go zapisze).'),
+            )
+        elif (uczen.email_glowny or '').strip() == '-':
+            messages.info(
+                request,
+                'W polu e-mail jest wpisane „-” — nie wysłano potwierdzenia do rodzica. '
+                'Jeśli rodzic ma adres e-mail, wpisz go w edycji ucznia.',
             )
         else:
             messages.info(
