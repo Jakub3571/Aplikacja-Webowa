@@ -5,9 +5,9 @@
   <section class="karta">
     <h2>Umówieni uczniowie</h2>
     <div class="tydzien-nawigacja" style="margin-bottom: 1rem;">
-      <a class="strzalka" href="?rok={{ poprzedni_rok }}&miesiac={{ poprzedni_miesiac }}" title="Poprzedni miesiąc">&larr;</a>
+      {% if strzalka_poprz_aktywna %}<a class="strzalka" href="?rok={{ poprzedni_rok }}&miesiac={{ poprzedni_miesiac }}" title="Poprzedni miesiąc">&larr;</a>{% else %}<span class="strzalka strzalka-off">&larr;</span>{% endif %}
       <strong>{{ nazwa_miesiaca }} {{ rok }}</strong>
-      <a class="strzalka" href="?rok={{ nastepny_rok }}&miesiac={{ nastepny_miesiac }}" title="Następny miesiąc">&rarr;</a>
+      {% if strzalka_nast_aktywna %}<a class="strzalka" href="?rok={{ nastepny_rok }}&miesiac={{ nastepny_miesiac }}" title="Następny miesiąc">&rarr;</a>{% else %}<span class="strzalka strzalka-off">&rarr;</span>{% endif %}
     </div>
 
     {% if jest_nauczycielem %}

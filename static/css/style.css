@@ -783,3 +783,5 @@ td.pusto, .pusto { opacity: .6; font-style: italic; }
 .baza-filtry { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1rem; }
 .baza-filtry label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; }
 .baza-filtry label.wiersz { flex-direction: row; align-items: center; }
+
+.strzalka-off { opacity: .3; pointer-events: none; }

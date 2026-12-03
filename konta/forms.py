@@ -111,7 +111,7 @@ class FormularzUcznia(forms.ModelForm):
     )
     data_pierwszej_lekcji = forms.DateField(
         label='data 1. lekcji',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
     )
     godzina_pierwszej_lekcji = forms.ChoiceField(
         label='godzina 1. lekcji',
@@ -156,6 +156,11 @@ class FormularzUcznia(forms.ModelForm):
         # W EDYCJI (instance) zostawiamy pełną siatkę, żeby pokazać aktualną godzinę ucznia.
         if not self.is_bound and not (self.instance and self.instance.pk):
             self.fields['godzina_pierwszej_lekcji'].choices = [('', '— najpierw data, przedmiot i poziom —')]
+        if self.is_bound:
+            self.fields['godzina_pierwszej_lekcji'].choices = [
+                (f'{h:02d}:{m:02d}', f'{h:02d}:{m:02d}')
+                for h in range(24) for m in range(0, 60, 5)
+            ]
         nauczyciele = Nauczyciel.objects.none()
         if przedmiot:
             wpisane_przedmioty = PrzedmiotNauczyciela.objects.filter(przedmiot=przedmiot)
@@ -485,11 +490,11 @@ class FormularzLekcjiCyklicznej(forms.Form):
     )
     od_kiedy = forms.DateField(
         label='od dnia',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
     )
     do_kiedy = forms.DateField(
         label='do dnia (np. koniec roku szkolnego)',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
     )
     link_meet = forms.CharField(
         label='link Google Meet',
@@ -517,7 +522,7 @@ class FormularzPrzedmiotuUcznia(forms.Form):
     )
     data_pierwszej_lekcji = forms.DateField(
         label='data 1. lekcji',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
         help_text='Ta lekcja od razu zajmie grafik korepetytora.',
     )
     korepetytor = forms.ChoiceField(

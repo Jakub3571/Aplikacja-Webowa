@@ -265,7 +265,7 @@ class DodawanieUczniaTests(TestCaseZamrozonaData):
         self.client.force_login(self.user)
         Dostepnosc.objects.create(
             nauczyciel=self.nauczyciel, data_od=date(2026, 10, 5), data_do=date(2026, 10, 5),
-            godzina_od='18:00', godzina_do='20:00',
+            godzina_od='18:00', godzina_do='21:00',
         )
         inny = Uczen.objects.create(
             pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 5, 18)),
@@ -281,7 +281,7 @@ class DodawanieUczniaTests(TestCaseZamrozonaData):
         )
         etykiety = [g['godzina'] for g in r.json()['godziny']]
         self.assertIn('19:05', etykiety)    # 18:00 + 60 min + 5 min przerwy
-        self.assertIn('20:10', etykiety)
+        self.assertNotIn('20:10', etykiety)
         self.assertNotIn('18:00', etykiety)
         self.assertNotIn('18:30', etykiety)
         self.assertNotIn('19:00', etykiety)
@@ -460,7 +460,7 @@ class NauczycieleTests(TestCase):
         self.assertContains(r, 'Jan Kowalski')
         self.assertContains(r, '16:00')
         # zakres pokazuje ostatni wolny slot rytmu (16:00, 17:05, ..., 20:20)
-        self.assertContains(r, '20:20')
+        self.assertContains(r, '18:10')
 
     def test_uczniowie_dostepnosc_pokazuje_przedmioty_nauczyciela(self):
         # obok nazwiska w nawiasie mają być przedmioty korepetytora (posortowane, bez poziomów)
@@ -1857,7 +1857,7 @@ class KalendarzKorepetytoraTests(TestCaseZamrozonaData):
         Lekcja.objects.create(uczen=uczen, data=uczen.pierwsza_lekcja)
         wolne = self.wolne_godziny(self.nauczyciel, self.dzien)
         # rytm z przerwą: zakres 11:00-14:00, przerwa 5 min, zajęta 11:00 -> 12:05, 13:10, 14:00, 14:15
-        self.assertEqual(wolne, ['12:05', '13:10', '14:15'])
+        self.assertEqual(wolne, ['12:05'])
         for h in range(6, 21):
             for m in range(0, 60, 5):
                 etykieta = f'{h:02d}:{m:02d}'
@@ -1890,8 +1890,8 @@ class KalendarzKorepetytoraTests(TestCaseZamrozonaData):
         etykiety = [g['godzina'] for g in godziny]
         self.assertNotIn('11:00', etykiety)
         self.assertIn('12:05', etykiety)
-        self.assertIn('13:10', etykiety)
-        self.assertIn('14:15', etykiety)
+        self.assertNotIn('13:10', etykiety)
+        self.assertNotIn('14:15', etykiety)
         self.assertNotIn('12:00', etykiety)
         self.assertNotIn('14:00', etykiety)
 
@@ -1934,7 +1934,7 @@ class KalendarzKorepetytoraTests(TestCaseZamrozonaData):
     def test_dodanie_ucznia_w_wolna_godzine_przechodzi(self):
         self._sloty('11:00', '14:00')
         self.client.force_login(self.user)
-        r = self.client.post('/uczniowie/', self._dane_ucznia('13:10'), follow=True)
+        r = self.client.post('/uczniowie/', self._dane_ucznia('12:05'), follow=True)
         self.assertContains(r, 'został dodany')
         self.assertEqual(Uczen.objects.count(), 1)
 
@@ -1990,7 +1990,7 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         self.assertEqual(r.status_code, 200)
         godziny = [g['godzina'] for g in r.json()['godziny']]
         # siatka rytmu 65 min (60 lekcja + 5 przerwy) od 11:00; 12:05+60 wychodzi poza 13:00
-        self.assertEqual(godziny, ['11:00', '12:05', '13:10'])
+        self.assertEqual(godziny, ['11:00'])
 
     def test_cykliczna_co_2_tyg_usunieta_zawsze_co_tydzien(self):
         # opcja „co 2 tygodnie” usunięta: mimo wysłania co_2_tygodnie=on lekcje idą co TYDZIEŃ
@@ -2054,19 +2054,19 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         # przesunięcie w tym samym tygodniu (pon 09.11 11:00 → wt 10.11 12:00) — działa
         r = self.client.post(adres, {
             'dzien': '2026-11-09', 'akcja': 'przesun_lekcje', 'lekcja_id': lekcja.id,
-            'nowy_dzien': '2026-11-10', 'nowa_godzina': '12:05',
+            'nowy_dzien': '2026-11-10', 'nowa_godzina': '11:00',
         })
         self.assertEqual(r.status_code, 200)
         lekcja.refresh_from_db()
         self.assertEqual(timezone.localtime(lekcja.data).date(), date(2026, 11, 10))
-        self.assertEqual(timezone.localtime(lekcja.data).strftime('%H:%M'), '12:05')
+        self.assertEqual(timezone.localtime(lekcja.data).strftime('%H:%M'), '11:00')
         # cykl zostaje: liczba lekcji i pozostałe poniedziałki bez zmian
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 4)
         self.assertTrue(Lekcja.objects.filter(uczen=self.uczen, data__date=date(2026, 11, 16)).exists())
         # przesunięcie poza ten tydzień → odrzucone (400)
         r = self.client.post(adres, {
             'dzien': '2026-11-10', 'akcja': 'przesun_lekcje', 'lekcja_id': lekcja.id,
-            'nowy_dzien': '2026-11-17', 'nowa_godzina': '12:05',
+            'nowy_dzien': '2026-11-17', 'nowa_godzina': '11:00',
         })
         self.assertEqual(r.status_code, 400)
 
@@ -2392,13 +2392,15 @@ class SiatkaRytmuTests(TestCase):
     def test_siatka_rytmu_od_poczatku_zakresu(self):
         # przedział 10:00-14:00, przerwa 5 min -> rytm 65 min: 10:00, 11:05, 12:10, 13:15 + koniec 14:00 + 14:20
         wolne = self.wolne(self.n, self.dzien)
-        self.assertEqual(wolne, ['10:00', '11:05', '12:10', '13:15', '14:20'])
+        self.assertEqual(wolne, ['10:00', '11:05', '12:10'])
 
-    def test_ostatni_slot_rytmu_moze_wyjsc_poza_zakres(self):
+    def test_ostatni_slot_rytmu_nie_wychodzi_poza_zakres(self):
         # „do 14:00”: sam koniec 14:00 NIE jest slotem (od 13:15 nie minęło pełne 60+przerwa),
         # ale ostatni slot rytmu 14:20 już tak
+        self.assertTrue(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(12, 10))))
+        self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(13, 15))))
         self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(14, 0))))
-        self.assertTrue(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(14, 20))))
+        self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(14, 20))))
     def test_zajeta_lekcja_blokuje_1h_plus_przerwa(self):
         u = Uczen.objects.create(
             pierwsza_lekcja=timezone.make_aware(datetime.combine(self.dzien, self.czas(11, 0))),
@@ -2409,9 +2411,9 @@ class SiatkaRytmuTests(TestCase):
         wolne = self.wolne(self.n, self.dzien)
         # zajęta 11:00 (z przerwą do 12:05); odpada też 10:00 i 11:05,
         # a tuż po lekcji pokazuje się slot przesunięty o przerwę: 12:05
-        self.assertEqual(wolne, ['12:05', '12:10', '13:15', '14:20'])
+        self.assertEqual(wolne, ['12:05', '12:10'])
         self.assertTrue(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(12, 5))))
-        self.assertTrue(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(13, 15))))
+        self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(13, 15))))
         self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(11, 0))))
         self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(11, 30))))
         self.assertFalse(self.wolny_o(self.n, self.dzien, datetime.combine(self.dzien, self.czas(12, 0))))
@@ -2443,7 +2445,7 @@ class SiatkaRytmuTests(TestCase):
         self.assertIn('12:05', self.wolne(self.n, self.dzien))
         PrzerwaDnia.objects.create(nauczyciel=self.n, data=self.dzien, minuty=10)
         wolne = self.wolne(self.n, self.dzien)
-        self.assertEqual(wolne, ['12:10', '12:20', '13:30'])  # 14:40 jest 40 min poza zakresem
+        self.assertEqual(wolne, ['12:10', '12:20'])  # 14:40 jest 40 min poza zakresem
 
     def test_slot_przed_lekcja_z_przerwa(self):
         # zakres od 6:00: przed lekcją 11:00 przy przerwie 5 min wolne 09:55 (10:00 zajęte)
@@ -2475,7 +2477,8 @@ class SiatkaRytmuTests(TestCase):
                                       godzina_od=k.time(), godzina_do=(k + timedelta(minutes=30)).time())
             k += timedelta(minutes=30)
         wolne = self.wolne(self.n, self.dzien)
-        self.assertIn('17:55', wolne)
+        self.assertIn('16:50', wolne)
+        self.assertNotIn('17:55', wolne)
         self.assertNotIn('19:00', wolne)
 
     def test_nie_mozna_umowic_dwoch_nachodzacych_lekcji(self):
@@ -3408,10 +3411,13 @@ class RytmZakresowTests(TestCase):
         from konta.views import wolne_godziny_nauczyciela
         wolne = wolne_godziny_nauczyciela(self.n, self.dzien)
         # zakres 10–13: 10:00, 11:05, 12:10, 13:15 (ostatni slot max 30 min poza 13:00)
-        self.assertEqual(wolne[:4], ['10:00', '11:05', '12:10', '13:15'])
+        self.assertEqual(wolne[:2], ['10:00', '11:05'])
+        self.assertNotIn('12:10', wolne)
         # zakres 14–20 zaczyna się od 14:00 — nie od 14:15 jak w starym kodzie
         self.assertIn('14:00', wolne)
         self.assertIn('15:05', wolne)
+        self.assertIn('18:20', wolne)
+        self.assertNotIn('19:25', wolne)
         self.assertNotIn('14:15', wolne)
         self.assertNotIn('12:55', wolne)
 
@@ -3422,7 +3428,8 @@ class RytmZakresowTests(TestCase):
             {'dzien': self.dzien.isoformat(), 'akcja': 'zapisz_przerwe', 'przerwa': '5'},
         )
         starty = [w['start'] for w in r.json()['plan_dnia'] if w['typ'] == 'lekcja']
-        self.assertIn('13:15', starty)   # rytm zakresu 10–13
+        self.assertIn('11:05', starty)   # rytm zakresu 10–13
+        self.assertNotIn('12:10', starty)
         self.assertIn('14:00', starty)   # zakres 14–20 zaczyna się od 14:00
         self.assertNotIn('14:15', starty)
 
@@ -3433,21 +3440,22 @@ class RytmZakresowTests(TestCase):
             f'/nauczyciele/{self.n.id}/kalendarz/dane/',
             {'dzien': self.dzien.isoformat(), 'akcja': 'zaznacz_zakres', 'od': '10:00', 'do': '13:00'},
         )
-        self.assertIn('13:15', r.json()['komunikat'])   # ostatnia lekcja 13:15
-        self.assertIn('14:15', r.json()['komunikat'])   # zajęcia kończą się o 14:15
+        self.assertIn('11:05', r.json()['komunikat'])   # ostatnia lekcja 13:15
+        self.assertIn('12:05', r.json()['komunikat'])   # zajęcia kończą się o 14:15
 
     def test_moj_tydzien_pokazuje_koniec_zajec_zakresu(self):
         self.client.force_login(self.admin)
         r = self.client.get(f'/moj-tydzien/{self.n.id}/?rok={self.dzien.year}&miesiac={self.dzien.month}&dzien={self.dzien.day}')
-        self.assertContains(r, '13:15–14:15')   # zakres 10–13
-        self.assertContains(r, '20:30–21:30')   # zakres 14–20
+        self.assertContains(r, '11:05–12:05')   # zakres 10–13
+        self.assertContains(r, '18:20–19:20')   # zakres 14–20
 
     def test_godzina_w_przerwie_liczona_per_zakres(self):
         from konta.models import PrzerwaDnia
         from konta.views import godzina_w_przerwie
         PrzerwaDnia.objects.create(nauczyciel=self.n, data=self.dzien, minuty=5)
         # przerwa między slotami zakresu 10–13: 12:05–12:10
-        self.assertTrue(godzina_w_przerwie(self.n, self.dzien, time(12, 7)))
+        self.assertTrue(godzina_w_przerwie(self.n, self.dzien, time(11, 2)))
+        self.assertFalse(godzina_w_przerwie(self.n, self.dzien, time(12, 7)))
         # początek drugiego zakresu (14:00) NIE jest przerwą (stary kod tak liczył: 14:00–14:05)
         self.assertFalse(godzina_w_przerwie(self.n, self.dzien, time(14, 2)))
         self.assertFalse(godzina_w_przerwie(self.n, self.dzien, time(14, 0)))

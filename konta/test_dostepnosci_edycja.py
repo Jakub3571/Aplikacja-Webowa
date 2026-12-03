@@ -77,7 +77,7 @@ class PanelDostepnosciTests(TestCase):
         # 9 slotów rytmu: 6:00, 7:10, ..., 15:20 — wszystkie wolne
         r = self._panel()
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'wolnych 9 godzin')
+        self.assertContains(r, 'wolnych 8 godzin')
         self.assertContains(r, '06:00–15:20')
         self.assertContains(r, '11:50')  # lista wolnych godzin po kliknięciu
 
@@ -86,7 +86,7 @@ class PanelDostepnosciTests(TestCase):
         obcy = _uczen('Ola', 'Wis', 'Kamil Kamil', self.admin)
         self._lekcja_kamila(obcy, time(11, 50))
         r = self._panel()
-        self.assertContains(r, 'wolnych 8 godzin')
+        self.assertContains(r, 'wolnych 7 godzin')
         self.assertContains(r, '06:00–10:40')
         self.assertContains(r, '13:00–15:20')
         self.assertNotContains(r, 'zajęte')

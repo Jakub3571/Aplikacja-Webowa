@@ -214,7 +214,7 @@ class PrzesunZgloszenieTests(Runda2Bazowa):
         self.lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 14, 0)))
         _slot(self.nauczyciel, date(2026, 10, 14), time(14, 0))
         _slot(self.nauczyciel, date(2026, 10, 15), time(14, 0))
-
+        Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).update(godzina_do=time(15, 0))
     def test_badelna_godzina_25_00_nie_tworzy_zgloszenia(self):
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {

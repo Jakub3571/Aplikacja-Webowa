@@ -50,7 +50,7 @@
         <label>tytuł <input type="text" name="tytul" placeholder="np. BLIK Tomek 11.2026" size="18" /></label>
         <button type="submit" class="przycisk-maly">Zapisz wpłatę</button>
       </form>
-      <form method="post">
+            <form method="post" onsubmit="return confirm('Dodatkowa lekcja +{{ u.cena_dodatkowej }} zł dla ucznia {{ uczen.imie_ucznia }} - doliczyć do należności?');">
         {% csrf_token %}
         <input type="hidden" name="dodatkowa_lekcja" value="1" />
         <button type="submit" class="przycisk-maly">＋ Dodatkowa lekcja (+{{ u.cena_dodatkowej }} zł)</button>

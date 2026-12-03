@@ -5026,7 +5026,7 @@ def raport_rozliczen(request):
     if (rok, miesiac) < (teraz.year, teraz.month) or (request.method == 'POST' and 'wyslij' in request.POST):
         _zamknij_miesiac_prowizje(rok, miesiac)
         # też uczniowie zarchiwizowani
-    wszyscy = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
+    wszyscy = list(Uczen.objects.prefetch_related('przedmioty_ucznia'))
     rozliczenia, prowizje, stawki = _rozliczenia_za_miesiac(rok, miesiac, wszyscy)
 
     def buduj_csv():
