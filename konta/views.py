@@ -1253,6 +1253,31 @@ def edytuj_ucznia(request, uczen_id):
             zmienione = ', '.join(form.changed_data) or 'brak zmian'
             zaloguj_zmiane(request.user, 'edycja_ucznia', f'{zapisany.imie_ucznia} {zapisany.nazwisko_rodzica} — zmienione pola: {zmienione}.', zapisany)
             zapisany.save()
+                        # ostrzezenie o duplikacie (telefon / e-mail juz w bazie)
+            tel = (zapisany.telefon_glowny or '').strip()
+            mail = (zapisany.email_glowny or '').strip()
+            if tel not in ('', '-'):
+                inny_tel = Uczen.objects.filter(
+                    telefon_glowny=tel, zakonczona=False,
+                ).exclude(pk=uczen.pk).first()
+                if inny_tel:
+                    messages.warning(
+                        request,
+                        f'Uwaga: telefon {tel} jest juz w bazie - uczen '
+                        f'{inny_tel.imie_ucznia} {inny_tel.nazwisko_rodzica}. '
+                        'Sprawdz, czy to nie ten sam uczen (duplikat).',
+                    )
+            if mail not in ('', '-'):
+                inny_mail = Uczen.objects.filter(
+                    email_glowny__iexact=mail, zakonczona=False,
+                ).exclude(pk=uczen.pk).first()
+                if inny_mail:
+                    messages.warning(
+                        request,
+                        f'Uwaga: e-mail {mail} jest juz w bazie - uczen '
+                        f'{inny_mail.imie_ucznia} {inny_mail.nazwisko_rodzica}. '
+                        'Sprawdz, czy to nie ten sam uczen (duplikat).',
+                    )
             # zmiana terminu 1. lekcji: przesuwamy GŁÓWNĄ lekcję ucznia (przedmiot główny)
             # i blokadę godziny u korepetytora — nowy termin musi być wolny
             nowy_termin = zapisany.pierwsza_lekcja
