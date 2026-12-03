@@ -174,7 +174,7 @@ def zwolnij_blokady_ucznia(uczen):
     Dodatkowo ODWOŁUJE przyszłe lekcje (nie zostają w kalendarzu K).
     Zwraca liczbę odwołanych przyszłych lekcji."""
     odwolane = Lekcja.objects.filter(
-        uczen=uczen, odwolana=False, data__gte=timezone.now(),
+        uczen=uczen, odwolana=False, data__gte=timezone.now(), ocena__isnull=True,
     ).update(odwolana=True)
     for lekcja in Lekcja.objects.filter(uczen=uczen).select_related('przedmiot_karta'):
         nauczyciel = _nauczyciel_lekcji(lekcja, uczen)
@@ -291,12 +291,12 @@ def _zakresy_dnia(nauczyciel, dzien):
 
 
 def _rytm_zakresu(s, e, krok):
-    """Sloty rytmu JEDNEGO zakresu (start, koniec): od startu co krok (60 min + przerwa),
-    ostatni slot może wyjść max 30 min poza koniec zakresu. Każdy zakres liczy własny rytm —
-    zakresy nie „dostosowują się” do siebie nawzajem."""
+    """Sloty rytmu JEDNEGO zakresu (start, koniec): od startu co krok (60 min + przerwa).
+    Lekcja musi KOŃCZYĆ SIĘ najpóźniej o końcu zakresu (ostatni slot startuje
+    najpóźniej 60 min przed 'koniec'). Każdy zakres liczy własny rytm."""
     sloty = []
     t = s
-    while t <= e + timedelta(minutes=30):
+    while t + timedelta(minutes=GODZINA_LEKCJI) <= e:
         sloty.append(t)
         t += krok
     return sloty
@@ -315,8 +315,8 @@ def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
     """Godziny startu lekcji pokazywane w FORMULARZU dodawania ucznia (i w AJAX) —
     RYTM dnia korepetytora: lekcja 60 min + przerwa TEGO DNIA, liczony od początku
     każdego przedziału dostępności. Przykład: zakres 6:00–15:00, przerwa 10 min
-    → 6:00, 7:10, 8:20, 9:30, 10:40, 11:50, 13:00, 14:10. Dodatkowo KONIEC przedziału
-    WŁĄCZNY („do 15:00” = można też o 15:00) oraz sloty PRZYLEGŁE do umówionych lekcji,
+    → 6:00, 7:10, 8:20, 9:30, 10:40, 11:50, 13:00 (kolejny slot 14:10 kończyłby się
+    po 15:00, więc nie wchodzi). Dodatkowo sloty PRZYLEGŁE do umówionych lekcji,
     przesunięte o przerwę: po lekcji = koniec + przerwa (lekcja 11:50, przerwa 10 → 13:00),
     przed lekcją = start − 60 min − przerwa. Kolizja zajmuje [start, koniec + przerwa).
     Sztywne pełne godziny są TYLKO w kafelkach „Mój tydzień” u korepetytora."""
@@ -333,12 +333,12 @@ def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
     krok = timedelta(minutes=GODZINA_LEKCJI + przerwa)
     for s, e in _zakresy_dnia(nauczyciel, dzien):
         kandydaci = set()
-        # rytm liczony osobno dla każdego zakresu (ostatni slot max 30 min poza koniec zakresu)
+        # rytm liczony osobno dla każdego zakresu (lekcja musi kończyć się do końca zakresu)
         kandydaci.update(_rytm_zakresu(s, e, krok))
         for l_start in lekcje_starty:
             po = l_start + timedelta(minutes=GODZINA_LEKCJI + przerwa)
             przed = l_start - timedelta(minutes=GODZINA_LEKCJI + przerwa)
-            if s <= po <= e:
+            if s <= po and po + timedelta(minutes=GODZINA_LEKCJI) <= e:
                 kandydaci.add(po)
             if s <= przed <= e:
                 kandydaci.add(przed)
@@ -641,7 +641,7 @@ def wyslij_discord_pierwsza_lekcja(request, uczen):
             headers={'Content-Type': 'application/json', 'User-Agent': 'NowoczesneKorepetycje-Panel/1.0'},
             method='POST',
         )
-        with _urllib.urlopen(zadanie, timeout=10) as odp:
+        with _urllib.urlopen(zadanie, timeout=5) as odp:
             odp.read()
     except Exception as e:
         zapisz_blad_maila('discord_pierwsza_lekcja', e)
@@ -706,7 +706,7 @@ def pulpit(request):
     if jest_nauczycielem:
         # „Moje rozliczenie” — odbyte lekcje z feedbackiem × stawka w bieżącym miesiącu
         teraz = timezone.now()
-        wszyscy = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
+        wszyscy = list(Uczen.objects.prefetch_related('przedmioty_ucznia'))
         rozliczenia, _, _ = _rozliczenia_za_miesiac(teraz.year, teraz.month, wszyscy)
         moje_rozliczenie = next(
             (r for r in rozliczenia if r['nauczyciel'].id == request.user.nauczyciel_id), None,
@@ -794,7 +794,7 @@ def _uniewaznij_dostepnosc():
 
 def _kontekst_dostepnosci(request):
     """Tydzień (pon–nd) do panelu „Kalendarz dostępności” w Uczniowie — wybór przez ?rok=&miesiac=&dzien=."""
-    dzis = date.today()
+    dzis = timezone.localdate()
     try:
         start = date(
             int(request.GET.get('rok') or dzis.year),
@@ -1013,6 +1013,18 @@ def uczniowie(request):
         # nauczyciel musi być wolny: zakres + brak kolizji z lekcjami i przerwami
         nauczyciel = nauczyciel_z_korepetytora(uczen.korepetytor)
         start_dt = timezone.localtime(uczen.pierwsza_lekcja).replace(tzinfo=None)
+        teraz_lokal = timezone.localtime().replace(tzinfo=None)
+        if start_dt.date() == timezone.localdate() and start_dt < teraz_lokal:
+            messages.error(
+                request,
+                f'Nie można umówić lekcji w przeszłości ({start_dt:%d.%m.%Y %H:%M}) '
+                '- wybierz godzinę późniejszą niż teraz.',
+            )
+            return render(request, 'konta/uczniowie.html', {
+                'form': form,
+                'uczniowie': uczniowie_lista,
+                'dost': dost,
+            })
         if nauczyciel and not nauczyciel_wolny_o(nauczyciel, start_dt.date(), start_dt):
             # dokładna przyczyna: poza zakresem / kolizja / przerwa dnia
             koniec_lekcji = start_dt + timedelta(minutes=GODZINA_LEKCJI)
@@ -1085,10 +1097,16 @@ def uczniowie(request):
             f'1. lekcja: {timezone.localtime(uczen.pierwsza_lekcja):%d.%m.%Y %H:%M}.',
             uczen,
         )
-        wyslij_powiadomienie_o_uczniu(request, uczen)
-        wyslij_powiadomienie_nauczycielowi(request, uczen)
-        wyslij_discord_pierwsza_lekcja(request, uczen)
-        wyslij_potwierdzenie_rodzicowi(request, uczen)
+        def _powiadomienia():
+            wyslij_powiadomienie_o_uczniu(request, uczen)
+            wyslij_powiadomienie_nauczycielowi(request, uczen)
+            wyslij_discord_pierwsza_lekcja(request, uczen)
+            wyslij_potwierdzenie_rodzicowi(request, uczen)
+        if 'test' in sys.argv:
+            _powiadomienia()
+        else:
+            import threading
+            threading.Thread(target=_powiadomienia, daemon=True).start()
         if (uczen.email_glowny or '').strip() not in ('', '-'):
             messages.info(
                 request,
@@ -2111,8 +2129,9 @@ def kalendarz_dane(request, nauczyciel_id):
         koniec_dt = datetime.combine(date(2000, 1, 1), koniec_zakresu)
         sloty_zakresu = []
         while kursor < koniec_dt:
-            sloty_zakresu.append((kursor.time(), (kursor + timedelta(minutes=30)).time()))
-            kursor += timedelta(minutes=30)
+            koniec_slotu = min(kursor + timedelta(minutes=30), koniec_dt)
+            sloty_zakresu.append((kursor.time(), koniec_slotu.time()))
+            kursor = koniec_slotu
         # masowo: 1 zapytanie o sloty dnia zamiast pętli update_or_create/delete po każdym slocie
         sloty_set = set(sloty_zakresu)
         istniejace_dnia = {
@@ -2745,6 +2764,9 @@ def lekcje(request):
         'poprzedni_miesiac': poprzedni_miesiac,
         'nastepny_rok': nastepny_rok,
         'nastepny_miesiac': nastepny_miesiac,
+        'strzalka_poprz_aktywna': (
+            (poprzedni_rok, poprzedni_miesiac) in (poprz_m, biezacy, nast_m)),
+        'strzalka_nast_aktywna': (nastepny_rok, nastepny_miesiac) in (poprz_m, biezacy, nast_m),
         'korepetytorzy_aktywni': korepetytorzy_aktywni,
         'nauczyciele_json': nauczyciele_json,
         'moze_akcje': not jest_nauczycielem,
@@ -2936,6 +2958,7 @@ def platnosci(request):
     historia = Uczen.objects.filter(zakonczona=False, rozliczono_kiedy__isnull=False).order_by('-rozliczono_kiedy')
     raporty = list(RaportPlatnosci.objects.all()[:20])
     wszyscy_uczniowie = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
+    wszyscy_rozliczenia = list(Uczen.objects.prefetch_related('przedmioty_ucznia'))
     email_odbiorcy = request.POST.get('email_raportu', '').strip()
 
     if request.method == 'POST' and 'oznacz_zaplacone' in request.POST:
@@ -3034,7 +3057,7 @@ def platnosci(request):
     roz_poprz = (roz_rok - 1, 12) if roz_miesiac == 1 else (roz_rok, roz_miesiac - 1)
     roz_nast = (roz_rok + 1, 1) if roz_miesiac == 12 else (roz_rok, roz_miesiac + 1)
     rozliczenia, rozliczenia_pracownikow, stawki_prowizji = _rozliczenia_za_miesiac(
-        roz_rok, roz_miesiac, wszyscy_uczniowie,
+        roz_rok, roz_miesiac, wszyscy_rozliczenia,
     )
     dzis_plat = timezone.localdate()
     zawieszeni = list(Uczen.objects.filter(zakonczona=False, zawieszona=True))
@@ -5002,6 +5025,7 @@ def raport_rozliczen(request):
     # przy wysyłce raportu miesiąc zamykamy zawsze
     if (rok, miesiac) < (teraz.year, teraz.month) or (request.method == 'POST' and 'wyslij' in request.POST):
         _zamknij_miesiac_prowizje(rok, miesiac)
+        # też uczniowie zarchiwizowani
     wszyscy = list(Uczen.objects.filter(zakonczona=False).prefetch_related('przedmioty_ucznia'))
     rozliczenia, prowizje, stawki = _rozliczenia_za_miesiac(rok, miesiac, wszyscy)
 
