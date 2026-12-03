@@ -1153,7 +1153,6 @@ class LekcjeCykliczneTests(TestCase):
         self.pracownik = Pracownik.objects.create_user('prac', 'p@f.pl', 'Sup3rHaslo!')
         self.uczen = Uczen.objects.create(
             pierwsza_lekcja=timezone.now(),
-            pierwsza_lekcja='2026-10-06T17:00',
             przedmiot='matematyka', poziom='srednia podstawa',
             imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
             telefon_glowny='600100200', email_glowny='ewa@f.pl',
@@ -1170,19 +1169,13 @@ class LekcjeCykliczneTests(TestCase):
             )
             d += timedelta(days=1)
 
-}
 
-.odznaka-odwolania {
-  display: inline-block; background: #b45309; color: #fff; border-radius: 999px; padding: 0 0.45rm;
-  font-size: 0.75rm; font-weight: 700; line-height: 1.4;
-}
--.zgloszenia-float {
-  osition: fixed; top: 0.6rem; right: 0.4rem; ziindex: 1200; background: var(--karta, #fff);
+
             telefon_glowny='600100200', email_glowny='ola@f.pl',
             telefon_dodatkowy='600300400', email_dodatkowy='r@f.pl',
             korepetytor='Jan Kowalski', notatka_od_rodzica='ok',
             kto_umowil='Admin', umowil=self.admin,
-        )
+        
         self.client.force_login(self.pracownik)
         r = self.client.get('/lekcje/')
         self.assertContains(r, 'Kasia')
