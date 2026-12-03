@@ -49,7 +49,7 @@
           <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
-            <td>{{ w.uczen.przedmioty_tekst }}</td>
+            <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{% if w.lekcja_data %}{{ w.lekcja_data|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
             {% if not jest_nauczycielem %}
             <td>
@@ -81,7 +81,7 @@
           <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
-            <td>{{ w.uczen.przedmioty_tekst }}</td>
+            <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
             {% if moze_akcje %}
             <td>
@@ -129,7 +129,7 @@
           <tr class="{% if w.czerwony %}wiersz-czerwony{% endif %}" id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
-            <td>{{ w.uczen.przedmioty_tekst }}</td>
+            <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
             {% if moze_akcje %}
             {% for pole, etykieta_cb, wartosc in w.checkboxy %}
@@ -200,7 +200,7 @@
           <tr id="uczen-{{ w.uczen.id }}">
             <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
             <td>{{ w.uczen.korepetytor }}</td>
-            <td>{{ w.uczen.przedmioty_tekst }}</td>
+            <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
             <td>{{ w.ocena.get_powod_nieodbycia_display|default:"—" }}</td>
             {% if moze_akcje %}

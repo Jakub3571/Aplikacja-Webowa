@@ -14,7 +14,7 @@
   </p>
   <form method="post">
     {% csrf_token %}
-    <label for="id_powod">Powód zakończenia współpracy <span class="gwiazdka">*</span></label>
+    <label for="id_inne">Dopisek (przy powodzie „inne” wymagany — np. szczegóły)</label>
     <select name="powod_archiwum" id="id_powod" required>
       <option value="">— wybierz powód —</option>
       {% for kod, etykieta in powody %}

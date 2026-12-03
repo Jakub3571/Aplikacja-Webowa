@@ -348,11 +348,21 @@ class HistoriaTests(TestCase):
 
     def test_feedback_i_przycisk_settera_w_historii(self):
         lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.now() - timedelta(hours=2))
-        self.client.force_login(self.konto)
-        self.client.post(f'/lekcja/{lekcja.id}/ocena/', {
-                   })
-        self.assertTrue(HistoriaZmian.objects.filter(akcja='feedback_lekcji').exists())
+        # najpierw przycisk settera (bez feedbacku K) — loguje się
         self.client.force_login(self.setter)
         self.client.post('/lekcje/', {'akcja': 'setter_odbyla', 'lekcja_id': lekcja.id})
-        self.assertTrue(HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').exists())~u000A        # K odpowiada ~u201Enie odby~u0142a sięu201D ~u2014 od teraz przycisk settera nic nie nadpisuje (runda 2, #26)~u000A        # najpierw przycisk settera (bez feedbacku K) ~u2014 loguje si~u0119~u000A            'odbyla_sie': 'nie', 'powod_nieodbycia': 'uczen_nie_przyszedl',~u000A        HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').delete()~u000A        self.client.force_login(self.setter)~u000A        r = self.client.post('/lekcje/', {'akcja': 'setter_odbyla', 'lekcja_id': lekcja.id}, follow=True)~u000A        self.assertContains(r, 'Korepetytor ju~u017C zaznaczy~u0142')~u000A        self.assertFalse(HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').exists())~u000A        ocena = OcenaLekcji.objects.get(lekcja=lekcja)~u000A        self.assertFalse(ocena.odbyla_sie)~u000A
+        self.assertTrue(HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').exists())
+        # K odpowiada „nie odbyła się” — od teraz przycisk settera nic nie nadpisuje (runda 2, #26)
+        self.client.force_login(self.konto)
+        self.client.post(f'/lekcja/{lekcja.id}/ocena/', {
+            'odbyla_sie': 'nie', 'powod_nieodbycia': 'uczen_nie_przyszedl',
+        })
+        self.assertTrue(HistoriaZmian.objects.filter(akcja='feedback_lekcji').exists())
+        HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').delete()
+        self.client.force_login(self.setter)
+        r = self.client.post('/lekcje/', {'akcja': 'setter_odbyla', 'lekcja_id': lekcja.id}, follow=True)
+        self.assertContains(r, 'Korepetytor już zaznaczył')
+        self.assertFalse(HistoriaZmian.objects.filter(akcja='lekcja_odbyla_setter').exists())
+        ocena = OcenaLekcji.objects.get(lekcja=lekcja)
+        self.assertFalse(ocena.odbyla_sie)
 

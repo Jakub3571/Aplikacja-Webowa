@@ -34,7 +34,7 @@
                     {% for uczen in zawieszeni %}
                     <tr>
                         <td><a href="{% url 'platnosci_ucznia' uczen.id %}">{{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</a> <span class="licznik">zawieszony</span></td>
-                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł</strong>{% else %}{{ uczen.saldo }} zł{% endif %}</td>
+                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł — winien</strong>{% elif uczen.saldo < 0 %}<strong style="color:#080">nadpłata {{ uczen.saldo|cut:"-" }} zł</strong>{% else %}0 zł{% endif %}</td>
                         <td><a class="przycisk-maly" href="{% url 'platnosci_ucznia' uczen.id %}">Płatności</a></td>
                     </tr>
                     {% endfor %}
@@ -81,7 +81,7 @@
                             </div>
                             {% else %}—{% endif %}
                         </td>
-                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł</strong>{% else %}{{ uczen.saldo }} zł{% endif %}</td>
+                        <td>{% if uczen.saldo > 0 %}<strong style="color:#b00">{{ uczen.saldo }} zł — winien</strong>{% elif uczen.saldo < 0 %}<strong style="color:#080">nadpłata {{ uczen.saldo|cut:"-" }} zł</strong>{% else %}0 zł{% endif %}</td>
                         <td>
                             {% if uczen.zawieszona %}<span class="licznik">zawieszony</span>
                             {% elif uczen.saldo > 0 %}<span class="status-niezaplacone">❌ winien</span>

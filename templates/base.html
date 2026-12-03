@@ -78,12 +78,12 @@
     {% csrf_token %}
     <input type="hidden" name="strona" value="{{ request.get_full_path }}">
     <label>W jakiej sprawie:</label>
-    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="aplikacja" required> aplikacja</label>
-    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="zajęcia"> zajęcia</label>
-    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="pracownik"> pracownik</label>
-    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="pomysły"> pomysły</label>
+    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="aplikacja" required{% if ZAZALENIE_DRAFT.kategoria == 'aplikacja' %} checked{% endif %}> aplikacja</label>
+    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="zajęcia"{% if ZAZALENIE_DRAFT.kategoria == 'zajęcia' %} checked{% endif %}> zajęcia</label>
+    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="pracownik"{% if ZAZALENIE_DRAFT.kategoria == 'pracownik' %} checked{% endif %}> pracownik</label>
+    <label class="wybor-nauczyciela-opcja"><input type="radio" name="kategoria" value="pomysły"{% if ZAZALENIE_DRAFT.kategoria == 'pomysły' %} checked{% endif %}> pomysły</label>
     <label for="id_notatka">Notatka:</label>
-    <textarea name="notatka" id="id_notatka" rows="4" required placeholder="Opisz zgłoszenie..."></textarea>
+    <textarea name="notatka" id="id_notatka" rows="4" required placeholder="Opisz zgłoszenie...">{% if ZAZALENIE_DRAFT %}{{ ZAZALENIE_DRAFT.notatka }}{% endif %}</textarea>
     <button type="submit">Wyślij</button>
   </form>
 </div>
@@ -94,6 +94,7 @@
     if (b && o) {
       b.addEventListener('click', function () {
         o.style.display = (o.style.display === 'none') ? 'block' : 'none';
+		{% if ZAZALENIE_DRAFT %}o.style.display = 'block';{% endif %}
       });
     }
   })();

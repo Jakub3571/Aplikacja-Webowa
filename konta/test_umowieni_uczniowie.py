@@ -158,7 +158,7 @@ class PanelSetteraTests(TestCase):
         # drugie kliknięcie „umów ponownie” na inny termin też przesuwa tę samą lekcję
         dzien2 = date.today() + timedelta(days=6)
         self.client.post('/lekcje/', {
-             'akjaa': 'umow_ponownie', 'lekcja_id': lekcja.id,
+             'akcja': 'umow_ponownie', 'lekcja_id': lekcja.id,
              'data': dzien2.isoformat(), 'godzina': '17:10', 'korepetytor': 'Jan Kowalski',
         }, follow=True)
         lekcja.refresh_from_db()

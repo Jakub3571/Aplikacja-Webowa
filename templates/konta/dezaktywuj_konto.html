@@ -12,6 +12,15 @@
     Z poziomu Archiwum możesz je przywrócić — wtedy konto wraca do Użytkowników
     i wszystkie funkcje (także admin) działają tak jak wcześniej.
   </p>
+    {% if przyszle_lekcje %}
+  <p style="color:#b00"><strong>UWAGA: ten korepetytor ma jeszcze {{ przyszle_lekcje|length }} przyszłych lekcji:</strong></p>
+  <ul style="color:#b00">
+    {% for l in przyszle_lekcje %}
+    <li>{{ l.uczen.imie_ucznia }} {{ l.uczen.nazwisko_rodzica }} — {{ l.data|date:"d.m.Y H:i" }}</li>
+    {% endfor %}
+  </ul>
+  <p class="podpowiedz">Najpierw przepnij tych uczniów do innego korepetytora (karta ucznia → korepetytor), dopiero potem dezaktywuj konto.</p>
+  {% endif %}
   <form method="post">
     {% csrf_token %}
     <button type="submit" class="przycisk-usun">Tak, dezaktywuj konto</button>

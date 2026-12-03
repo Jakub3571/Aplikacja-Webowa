@@ -12,7 +12,7 @@
     <p style="font-size: 1.1rem;">
       Saldo:
       {% if saldo > 0 %}<strong style="color: #b00">{{ saldo }} zł — uczeń winien</strong>
-      {% elif saldo < 0 %}<strong style="color: #080">{{ saldo }} zł — nadpłata</strong>
+      {% elif saldo < 0 %}<strong style="color: #080">nadpłata {{ saldo|cut:"-" }} zł</strong>
       {% else %}0 zł{% endif %}
     </p>
     <p>
@@ -28,9 +28,10 @@
       <button type="submit">Zapisz ustawienia</button>
     </form>
     <p class="podpowiedz">
-      Przy płatności „po każdej lekcji” cena lekcji to tylko podpowiedź (90 zł podstawa / 120 zł rozszerzenie) —
-      aplikacja sama nic nie zapisuje. Przy przejściu na płatność okresową w środku miesiąca aplikacja doliczy
-      resztę miesiąca jako: pozostałe lekcje × cena dodatkowej lekcji; od następnego miesiąca płaci stałą kwotę.
+      Przy płatności „po każdej lekcji” cena lekcji to tylko podpowiedź (90 zł podstawa / 120 zł rozszerzenie).
+      Zmiana rodzaju płatności dotyczy tylko przyszłości — aplikacja <strong>niczego nie dolicza automatycznie</strong>.
+      Przy przejściu na płatność okresową w środku miesiąca możesz ręcznie wpisać „kwotę za resztę miesiąca”
+      (pole wyżej, opcjonalne); od następnego miesiąca uczeń płaci stałą kwotę za okres.
     </p>
 
     <h3>Akcje</h3>

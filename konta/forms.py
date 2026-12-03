@@ -240,15 +240,7 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
     reszta_miesiaca = forms.DecimalField(
         label='kwota za resztę miesiąca (zł) — opcjonalnie, tylko przy zmianie na płatność okresową',
         required=False, min_value=0, max_digits=8, decimal_places=2,
-        help_text='wpisz kwotę ręcznie albo zostaw puste — zfiana rodzaju dotyczy tylko przyszłości',
-    )
-
-    # pole NIE z modelu — ręczna kwota za resztę miesiąca przy zmianie na płatność okresową
-    # (aplikacja niczego nie dolicza automatycznie; puste = nic nie doliczamy)
-    reszta_miesiaca = forms.DecimalField(
-        label='kwota za resztę miesiąca (zł) — opcjonalnie, tylko przy zmianie na płatność okresową',
-        required=False, min_value=0, max_digits=8, decimal_places=2,
-        help_text='wpisz kwotę ręcznie albo zostaw puste — zfiana rodzaju dotyczy tylko przyszłości',
+        help_text='wpisz kwotę ręcznie albo zostaw puste — zmiana rodzaju dotyczy tylko przyszłości',
     )
 
     class Meta:
@@ -262,7 +254,7 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
             'cena_dodatkowej': 'cena dodatkowej lekcji (zł)',
         }
         help_texts = {
-            'rodzaj': '„Po każdej lekcji” to domyślne dla nowego ucznia; rodzaj można zmienić w każdej chwili.',
+            'rodzaj': '„Po każdej lekcji” to domyślne dla nowego ucznia; rodzaj można zmienić w każdej chwili.(zmiana dotyczy tylko przyszłych należności).',
             'kwota_okresu': 'wymagane przy rodzaju innym niż „po każdej lekcji”',
             'termin_dzien': 'np. 10 (zwykle do 10., czasem do 20.)',
         }
@@ -303,7 +295,7 @@ class FormularzUstawienProwizji(forms.ModelForm):
         for nazwa in ('prowizja_pierwsza_lekcja', 'prowizja_fanpage'):
             wartosc = dane.get(nazwa)
             if wartosc is not None and wartosc < 0:
-                self.add_error(nazwa, 'Kwota nie może bz$� ujemna.')
+                self.add_error(nazwa, 'Kwota nie może być ujemna.')
         return dane
 
 
