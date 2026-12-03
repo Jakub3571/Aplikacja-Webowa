@@ -203,7 +203,7 @@ class RozliczeniaArchiwumTests(TestCase):
 
 class OcenaLekcjiOdwolanePrzyszleTests(_BazaR3):
     """Punkt 4: formularza po odwo\u0142anej lekcji nie mo\u017cna wype\u0142ni\u0107 (dla nikogo),
-    przysz\uu0142\u0105 lekcj\u0119 mo\u017ce wype\u0142ni\u0107 tylko szef."""
+    przysz\u0142\u0105 lekcj\u0119 mo\u017ce wype\u0142ni\u0107 tylko szef."""
 
     def _dane_tak(self):
         return {
