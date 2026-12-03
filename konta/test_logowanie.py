@@ -309,7 +309,7 @@ class DodawanieUczniaTests(TestCaseZamrozonaData):
         self.client.force_login(self.user)
         Dostepnosc.objects.create(
             nauczyciel=self.nauczyciel, data_od=date(2026, 10, 5), data_do=date(2026, 10, 5),
-            godzina_od='11:00', godzina_do='14:00',
+            godzina_od='11:00', godzina_do='15:00',
         )
         dane = {
             'data_pierwszej_lekcji': '2026-10-05', 'godzina_pierwszej_lekcji': '11:00',

@@ -78,7 +78,7 @@ class PanelDostepnosciTests(TestCase):
         r = self._panel()
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'wolnych 8 godzin')
-        self.assertContains(r, '06:00–15:20')
+        self.assertContains(r, '06:00–14:10')
         self.assertContains(r, '11:50')  # lista wolnych godzin po kliknięciu
 
     def test_zakres_kurczy_sie_o_zajeta_godzine(self):
@@ -88,14 +88,14 @@ class PanelDostepnosciTests(TestCase):
         r = self._panel()
         self.assertContains(r, 'wolnych 7 godzin')
         self.assertContains(r, '06:00–10:40')
-        self.assertContains(r, '13:00–15:20')
+        self.assertContains(r, '13:00–14:10')
         self.assertNotContains(r, 'zajęte')
         # pomocniczo: helper bezpośrednio
         wolne = wolne_godziny_nauczyciela(self.kamil, self.poniedzialek)
         self.assertNotIn('11:50', wolne)
         self.assertEqual(
             _zakresy_wolne_dnia(self.kamil, self.poniedzialek, wolne),
-            ['06:00–10:40', '13:00–15:20'],
+            ['06:00–10:40', '13:00–14:10'],
         )
 
     def test_caly_zakres_zajety_pokazuje_zajete(self):
