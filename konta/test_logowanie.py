@@ -1130,11 +1130,11 @@ class KreatorDyspozycyjnoscTests(TestCase):
             korepetytor='Jan Kowalski', umowil=self.admin,
         )
 
-    def test_zakres_od_razu_cykliczny_contydzien_do_31_08(self):
+    def test_zakres_od_razu_cykliczny_co_tydzien_do_31_08(self):
         self.client.force_login(self.admin)
         d1 = date.today() + timedelta(days=3)   # przyszłość (przeszłość blokowana od rundy 2)
         r = self.client.post(self._adres(), {
-            'dzien': '2026-10-05', 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00',
+            'dzien': d1.isoformat(), 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00',
         })
         self.assertEqual(r.status_code, 200)
         self.assertIn('co tydzień', r.json()['komunikat'])
@@ -2725,9 +2725,10 @@ class ZgloszenieKoordynatorTests(TestCase):
 
     def test_korepetytor_moze_dodawac_godziny_i_przerwe_bez_zgloszenia(self):
         self.client.force_login(self.tutor)
-        r = self.client.post(self.adres, {'dzien': '2026-10-15', 'akcja': 'zapisz_przerwe', 'przerwa': '10'})
+        dzien = (date.today() + timedelta(days=5)).isoformat()   # przyszłość (przeszłość blokowana od rundy 2)
+        r = self.client.post(self.adres, {'dzien': dzien, 'akcja': 'zapisz_przerwe', 'przerwa': '10'})
         self.assertEqual(r.status_code, 200)
-        r = self.client.post(self.adres, {'dzien': 'dzien, 'akcja': 'zaznacz_zakres', 'od': '18:00', 'do': '20:00'})
+        r = self.client.post(self.adres, {'dzien': dzien, 'akcja': 'zaznacz_zakres', 'od': '18:00', 'do': '20:00'})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 0)
 
