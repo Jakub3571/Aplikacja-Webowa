@@ -13,7 +13,7 @@ pracowniczy{% endblock %} {% block panel %}
 			</ul>
 		</div>
 		{% endif %}
-		<form method="post" class="formularz" id="formularz-ucznia">
+		<form method="post" class="formularz" id="formularz-ucznia" onsubmit="var b=this.querySelector('button[type=submit]'); if(b){b.disabled=true; b.textContent='Zapisywanie...';}">
 			{% csrf_token %}
 			<p class="krok-info">
 				Krok 1: wybierz datę → Krok 2: przedmiot → Krok 3: poziom → Krok 4:
@@ -75,6 +75,20 @@ pracowniczy{% endblock %} {% block panel %}
 			>
 			{{ form.rodzic }} {% if form.rodzic.help_text %}
 			<p class="podpowiedz">{{ form.rodzic.help_text }}</p>
+			{% endif %}
+
+			<label for="{{ form.szkola.id_for_label }}"
+                >Szkoła (opcjonalnie)</label
+			>
+			{{ form.szkola }} {% if form.szkola.help_text %}
+			<p class="podpowiedz">{{ form.szkola.help_text }}</p>
+			{% endif %}
+
+			<label for="{{ form.szkola.id_for_label }}"
+				>Szkoła (opcjonalnie)</label
+			>
+			{{ form.szkola }} {% if form.szkola.help_text %}
+			<p class="podpowiedz">{{ form.szkola.help_text }}</p>
 			{% endif %}
 
 			<label for="{{ form.telefon_glowny.id_for_label }}"
