@@ -92,7 +92,7 @@
                             <form method="post" onsubmit="return confirm('Na pewno usunąć ucznia {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}? Bez lekcji i wpłat — kasuje na zawsze; z lekcjami lub wpłatami — trafia do Archiwum, a przyszłe lekcje zostaną odwołane.');">
                                 {% csrf_token %}
                                 <input type="hidden" name="uczen_id" value="{{ uczen.id }}" />
-                                <input type="hidden" name="usun_ucznia" value="1" /> {{ uczen.nazwisko_rodzica }}? Bez lekcji i wpłat — kasuje na zawsze; z lekcjami lub wpłatami — trafia do Archiwum, a przyszłe lekcje zostaną odwołane.');">
+                                <input type="hidden" name="usun_ucznia" value="1" />
                                 <button type="submit" class="przycisk-usun" title="Uczeń bez lekcji/wpłat — kasuje na zawsze; z lekcjami lub wpłatami — trafia do Archiwum">Usuń</button>
                             </form>
                             {% else %}

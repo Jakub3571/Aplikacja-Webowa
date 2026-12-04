@@ -65,7 +65,7 @@ class Command(BaseCommand):
                             pominiete += 1
                             continue
                     data_lekcji = timezone.make_aware(datetime.combine(dzien, godzina))
-                    Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji)
+                    Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
                     if nauczyciel:
                         Dostepnosc.objects.get_or_create(
                             nauczyciel=nauczyciel,
