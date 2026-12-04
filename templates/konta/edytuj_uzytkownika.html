@@ -1,4 +1,4 @@
-{% extends 'konta/panel.html' %}
+{% extends 'konta/panel.html' %}{% load filtry_zl %}
 
 {% block tytul %}Edytuj konto — {{ uzytkownik.username }}{% endblock %}
 
@@ -53,7 +53,7 @@
       <tr>
         <td>{{ p.przedmiot }}</td>
         <td>{{ p.get_poziom_display }}</td>
-        <td>{{ p.stawka }} zł</td>
+        <td>{{ p.stawka|zl }} zł</td>
         <td>
           <form method="post" style="display:inline">
             {% csrf_token %}

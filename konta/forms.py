@@ -420,6 +420,13 @@ class FormularzUzytkownika(forms.ModelForm):
         # (reset hasła i powiadomienia działają tylko z prawdziwym adresem)
         if not dane.get('email'):
             dane['email'] = f"{dane.get('username', '')}@konta.local"
+        # e-mail musi być unikalny wśród kont panelu (ten sam e-mail na dwóch kontach = błąd)
+        if dane.get('email'):
+            konta_z_mailem = Pracownik.objects.filter(email__iexact=dane['email'])
+            if self.instance and self.instance.pk:
+                konta_z_mailem = konta_z_mailem.exclude(pk=self.instance.pk)
+            if konta_z_mailem.exists():
+                raise forms.ValidationError('Ten adres e-mail jest już przypisany do innego konta użytkownika — podaj inny e-mail.')
                     # korepetytor: nie dublujemy karty nauczyciela po adresie e-mail
         if dane.get('rola') == 'nauczyciel' and dane.get('email'):
             if Nauczyciel.objects.filter(email__iexact=dane['email']).exists():

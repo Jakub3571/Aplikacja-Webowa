@@ -593,6 +593,8 @@ class Lekcja(models.Model):
     data = models.DateTimeField('data i godzina lekcji')
     dodano = models.DateTimeField('data dodania', auto_now_add=True)
     odwolana = models.BooleanField('zajęcia odwołane', default=False)
+    # snapshot stawki z dnia utworzenia lekcji — zmiana stawki K nie zmienia wypłaty wstecz
+    stawka = models.DecimalField('stawka za tę lekcję (zł)', max_digits=6, decimal_places=2, null=True, blank=True)
 
     class Meta:
         verbose_name = 'lekcja'

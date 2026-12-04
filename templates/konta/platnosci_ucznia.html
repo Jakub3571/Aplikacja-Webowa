@@ -1,4 +1,4 @@
-{% extends 'konta/panel.html' %}
+{% extends 'konta/panel.html' %}{% load filtry_zl %}
 {% block tytul %}Płatności: {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }} Nowoczesne Korepetycje{% endblock %}
 {% block panel %}
 <div class="platnosci-uklad">
@@ -11,8 +11,8 @@
     </p>
     <p style="font-size: 1.1rem;">
       Saldo:
-      {% if saldo > 0 %}<strong style="color: #b00">{{ saldo }} zł — uczeń winien</strong>
-      {% elif saldo < 0 %}<strong style="color: #080">nadpłata {{ saldo|cut:"-" }} zł</strong>
+      {% if saldo > 0 %}<strong style="color: #b00">{{ saldo|zl }} zł — uczeń winien</strong>
+      {% elif saldo < 0 %}<strong style="color: #080">nadpłata {{ saldo|cut:"-"|zl }} zł</strong>
       {% else %}0 zł{% endif %}
     </p>
     <p>
@@ -50,10 +50,10 @@
         <label>tytuł <input type="text" name="tytul" placeholder="np. BLIK Tomek 11.2026" size="18" /></label>
         <button type="submit" class="przycisk-maly">Zapisz wpłatę</button>
       </form>
-            <form method="post" onsubmit="return confirm('Dodatkowa lekcja +{{ u.cena_dodatkowej }} zł dla ucznia {{ uczen.imie_ucznia }} - doliczyć do należności?');">
+            <form method="post" onsubmit="return confirm('Dodatkowa lekcja +{{ u.cena_dodatkowej|zl }} zł dla ucznia {{ uczen.imie_ucznia }} - doliczyć do należności?');">
         {% csrf_token %}
         <input type="hidden" name="dodatkowa_lekcja" value="1" />
-        <button type="submit" class="przycisk-maly">＋ Dodatkowa lekcja (+{{ u.cena_dodatkowej }} zł)</button>
+        <button type="submit" class="przycisk-maly">＋ Dodatkowa lekcja (+{{ u.cena_dodatkowej|zl }} zł)</button>
       </form>
       {% if uczen.zawieszona %}
       <form method="post">
@@ -80,7 +80,7 @@
           {% for n in naleznosci %}
           <tr{% if n.termin < dzis %} class="wiersz-czerwony"{% endif %}>
             <td>{{ n.termin|date:"d.m.Y" }}</td>
-            <td>{{ n.kwota }} zł</td>
+            <td>{{ n.kwota|zl }} zł</td>
             <td>{{ n.opis }}</td>
             <td>{{ n.zrodlo }}</td>
           </tr>
@@ -101,11 +101,11 @@
           {% for w in wplaty %}
           <tr>
             <td>{{ w.data_wplywu|date:"d.m.Y" }}</td>
-            <td>{{ w.kwota }} zł</td>
+            <td>{{ w.kwota|zl }} zł</td>
             <td>{{ w.tytul }}</td>
             <td>{{ w.nadawca }}</td>
             <td>
-              <form method="post" onsubmit="return confirm('Cofnąć wpłatę {{ w.kwota }} zł z dnia {{ w.data_wplywu|date:"d.m.Y" }}? Saldo ucznia wzrośnie.');">
+              <form method="post" onsubmit="return confirm('Cofnąć wpłatę {{ w.kwota|zl }} zł z dnia {{ w.data_wplywu|date:"d.m.Y" }}? Saldo ucznia wzrośnie.');">
                 {% csrf_token %}
                 <input type="hidden" name="cofnij_wplate" value="1" />
                 <input type="hidden" name="wplata_id" value="{{ w.id }}" />

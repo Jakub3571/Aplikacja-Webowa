@@ -23,7 +23,7 @@
         </td>
         <td>{{ u.korepetytor }}</td>
         <td>{% firstof u.kto_umowil u.umowil.username '—' %}</td>
-        <td>{{ u.przedmiot }}</td>
+        <td>{{ u.przedmiot }}{% for k in u.przedmioty_ucznia.all %}<br>{{ k.przedmiot }} ({{ k.korepetytor }}){% endfor %}</td>
         <td>{{ u.poziom }}</td>
         <td>{{ u.szkola }}</td>
         <td>{{ u.pierwsza_lekcja|date:"d.m.Y H:i" }}</td>

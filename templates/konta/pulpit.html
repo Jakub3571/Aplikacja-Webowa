@@ -1,4 +1,4 @@
-{% extends 'konta/panel.html' %}
+{% extends 'konta/panel.html' %}{% load filtry_zl %}
 
 {% block tytul %}Zadania — Nowoczesne Korepetycje{% endblock %}
 
@@ -15,7 +15,7 @@
   {% if przeterminowane %}
   <ul style="margin:0; padding-left:1.2rem;">
     {% for w in przeterminowane %}
-    <li><a href="{% url 'platnosci_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a> — winien <strong>{{ w.kwota }} zł</strong></li>
+    <li><a href="{% url 'platnosci_ucznia' w.uczen.id %}">{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</a> — winien <strong>{{ w.kwota|zl }} zł</strong></li>
     {% endfor %}
   </ul>
   {% else %}<p class="podpowiedz">Brak przeterminowanych płatności.</p>{% endif %}
@@ -92,9 +92,9 @@
     <p>
       Odbyte lekcje z feedbackiem w tym miesiącu: <strong>{{ moje_rozliczenie.liczba_odbytych }}</strong> ·
       Twoi uczniowie: <strong>{{ moje_rozliczenie.liczba_uczniow }}</strong> ·
-      do wypłaty: <strong>{{ moje_rozliczenie.kwota }} zł</strong>
+      do wypłaty: <strong>{{ moje_rozliczenie.kwota|zl }} zł</strong>
     </p>
-    <p class="podpowiedz">Stawki za przedmiot/poziom: {% for p in user.nauczyciel.przedmioty.all %}{{ p.przedmiot }} ({{ p.poziom }}): {{ p.stawka }} zł{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+    <p class="podpowiedz">Stawki za przedmiot/poziom: {% for p in user.nauczyciel.przedmioty.all %}{{ p.przedmiot }} ({{ p.poziom }}): {{ p.stawka|zl }} zł{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
   </section>
   {% endif %}
   {% else %}

@@ -126,7 +126,7 @@ class ProwizjeSetterowTests(TestCase):
         _lekcja_odbyta(self.uczen1, timezone.make_aware(datetime.combine(dzis, time(10, 0))))
         self.client.force_login(self.admin)
         r = self.client.get(f'/platnosci/?rok={dzis.year}&miesiac={dzis.month}')
-        self.assertContains(r, '<strong>50 zł</strong>')  # prowizja 1×50
+        self.assertContains(r, '<strong>50,00 zł</strong>')  # prowizja 1×50
 
 
 class UstawieniaTests(TestCase):

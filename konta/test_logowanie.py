@@ -1828,7 +1828,7 @@ class KalendarzKorepetytoraTests(TestCaseZamrozonaData):
     def test_domyslna_przerwa_nauczyciela_to_5_min(self):
         self.assertEqual(self.nauczyciel.przerwa, 5)
 
-    def test_przerwa_0_z_kalendarza_zapisuje_sie_jako_5(self):
+    def test_przerwa_0_abc_120_z_kalendarza_dostaja_400_i_nie_zapisuja(self):
         self.client.force_login(self.user)
         r = self.client.post(f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/', {
             'dzien': self.dzien.isoformat(), 'akcja': 'zapisz_przerwe', 'przerwa': '0',

@@ -61,7 +61,7 @@
             {% if lekcja.odwolana %}
             <button type="button" class="lekcja-przywroc" data-lekcja-id="{{ lekcja.id }}" title="Przywróć tylko to jedno zajęcie (cykl został)">↩</button>
             {% else %}
-            <button type="button" class="lekcja-odwolaj" data-lekcja-id="{{ lekcja.id }}" title="Odwołaj tylko to jedno zajęcie (cykl zostaje)">✖</button>
+            <button type="button" class="lekcja-odwolaj" data-lekcja-id="{{ lekcja.id }}" title="Zgłoś odwołanie tylko tego jednego zajęcia (cykl zostaje) — wymaga zatwierdzenia przez koordynatora">✖</button>
             <button type="button" class="lekcja-przesun" data-lekcja-id="{{ lekcja.id }}" title="Przesuń tylko to zajęcie na inny dzień tego tygodnia">↔</button>
             {% endif %}
           </span>
