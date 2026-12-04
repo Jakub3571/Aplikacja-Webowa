@@ -16,14 +16,20 @@
     <span class="chip chip-lekcja">zielony: lekcja nowa (jednorazowa)</span>
     <span class="chip chip-lekcja-cykliczna">jasnoniebieski: lekcja cykliczna</span>
   </p>
-  <div class="kalendarz-dzien-siata kalendarz-dzien-kolumny">
-    {% for wiersz in wiersze_siatki %}
-    <div class="dzien-wiersz dzien-wiersz-nauczyciela">
+  <div class="kalendarz-dzien-siata kalendarz-dzien-kolumny" style="--kolumny: {{ kolumny_siatki|length }}">
+    <div class="dzien-wiersz dzien-wiersz-naglowek">
+      <div class="dzien-godzina-etykieta"></div>
+      {% for kol in kolumny_siatki %}
       <div class="dzien-nauczyciel-naglowek">
-        <strong>{{ wiersz.nazwa }}</strong>
-        {% if wiersz.przedmioty %}<span class="podpowiedz">{% for p in wiersz.przedmioty %}<span class="przedmiot-poziom {{ p.klasa }}">{{ p.przedmiot }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+        <strong>{{ kol.nazwa }}</strong>
+        {% if kol.przedmioty %}<span class="podpowiedz">{% for p in kol.przedmioty %}<span class="przedmiot-poziom {{ p.klasa }}">{{ p.przedmiot }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
       </div>
-      {% for kom in wiersz.komorki %}
+      {% endfor %}
+    </div>
+    {% for wiersz in siatka_dnia %}
+    <div class="dzien-wiersz dzien-wiersz-godzina">
+      <div class="dzien-godzina-etykieta">{{ wiersz.etykieta }}</div>
+      {% for kom in wiersz.kolumny %}
       <div class="dzien-komorka {% if kom.typ == 'lekcja' %}{% if kom.cykliczna %}komorka-lekcja-cykliczna{% else %}komorka-lekcja{% endif %}{% elif kom.typ == 'wolny' %}komorka-wolny{% endif %}">
         {% if kom.tekst %}
         <span class="chip chip-dzien {% if kom.typ == 'lekcja' %}{% if kom.cykliczna %}chip-lekcja-cykliczna{% else %}chip-lekcja{% endif %}{% else %}chip-wolny{% endif %}">{{ kom.tekst }}</span>

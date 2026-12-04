@@ -2241,7 +2241,7 @@ class KalendarzZbiorczyTests(TestCase):
         r = self.client.get(f'/kalendarz/?dzien={dzis.day}')
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'kalendarz-dzien-widok')
-        self.assertContains(r, 'dzien-wiersz-nauczyciela')
+        self.assertContains(r, 'dzien-wiersz-godzina')
         self.assertContains(r, 'strzalka-wroc')
         self.assertContains(r, 'z Kasia Nowak')
         self.assertContains(r, 'Jan Kowalski')

@@ -3556,9 +3556,11 @@ def kalendarz_zbiorczy(request):
             })
 
     # widok dnia: KOLUMNY = korepetytorzy tego dnia obok siebie, w kolejności w jakiej pierwsi
-    # zaznaczyli zakres (po id Dostepnosc; sama lekcja bez zakresu na końcu); w każdej kolumnie
-    # wszystko PIONOWO: szary chip zakresu godzin + chipy lekcji (godzina, uczeń, przedmiot)
-    wiersze_siatki = []
+    # zaznaczyli zakres (po id Dostepnosc; sama lekcja bez zakresu na końcu);
+    # WIERSZE = godziny 6:00-21:00 (pionowa linia czasu); komórka = szara (zakres godzin),
+    # zielona/niebieska (lekcja w komórce swojej godziny rozpoczęcia, z uczniem i przedmiotem)
+    kolumny_siatki = []
+    siatka_dnia = []
     if wybrany_dzien:
         aktywni = [
             n for n in nauczyciele
@@ -3570,31 +3572,35 @@ def kalendarz_zbiorczy(request):
                 {'przedmiot': p.przedmiot, 'klasa': _klasa_poziomu(p.poziom)}
                 for p in sorted(n.przedmioty.all(), key=lambda p: p.przedmiot)
             ]
-            komorki = []
-            # najpierw zakresy godzin dnia (szare chipy), potem lekcje (posortowane po godzinie) — wszystko pionowo
-            for s_z, e_z in zakresy_dni.get((n.id, wybrany_dzien), []):
-                komorki.append({
-                    'typ': 'wolny', 'cykliczna': False, 'godzina': s_z,
-                    'tekst': f'{s_z:%H:%M}–{e_z:%H:%M}',
-                })
-            for l in sorted(lekcje_dni.get((n.id, wybrany_dzien), []), key=lambda x: x.data):
-                start_l = timezone.localtime(l.data)
-                karta = l.przedmiot_karta
-                komorki.append({
-                    'typ': 'lekcja', 'cykliczna': l.uczen.zajecia_cykliczne,
-                    'godzina': start_l.replace(tzinfo=None),
-                    'tekst': (
-                        f'{start_l:%H:%M}–{(start_l + timedelta(minutes=GODZINA_LEKCJI)):%H:%M} · z {l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica}'
-                        f' — {karta.przedmiot if karta else l.uczen.przedmiot} ({karta.poziom if karta else l.uczen.poziom})'
-                        f' · umówił: {l.uczen.kto_umowil}'
-                    ),
-                })
-            komorki.sort(key=lambda k: k['godzina'])
-            wiersze_siatki.append({
-                'nazwa': f'{n.imie} {n.nazwisko}'.strip(),
-                'przedmioty': przedmioty,
-                'komorki': komorki,
-            })
+            kolumny_siatki.append({'n': n, 'nazwa': f'{n.imie} {n.nazwisko}'.strip(), 'przedmioty': przedmioty})
+        for h in range(6, 22):
+            wiersz = {'etykieta': f'{h:02d}:00', 'kolumny': []}
+            for kol in kolumny_siatki:
+                n = kol['n']
+                kom = {'typ': '', 'tekst': '', 'cykliczna': False}
+                lekcje_h = [
+                    l for l in lekcje_dni.get((n.id, wybrany_dzien), [])
+                    if timezone.localtime(l.data).hour == h
+                ]
+                if lekcje_h:
+                    l = lekcje_h[0]
+                    start_l = timezone.localtime(l.data)
+                    karta = l.przedmiot_karta
+                    kom = {
+                        'typ': 'lekcja',
+                        'cykliczna': l.uczen.zajecia_cykliczne,
+                        'tekst': (
+                            f'{start_l:%H:%M}–{(start_l + timedelta(minutes=GODZINA_LEKCJI)):%H:%M} · z {l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica}'
+                            f' — {karta.przedmiot if karta else l.uczen.przedmiot} ({karta.poziom if karta else l.uczen.poziom})'
+                            f' · umówił: {l.uczen.kto_umowil}'
+                        ),
+                    }
+                else:
+                    h_dt = datetime.combine(wybrany_dzien, time(h, 0))
+                    if any(st <= h_dt < e for st, e in zakresy_dni.get((n.id, wybrany_dzien), [])):
+                        kom = {'typ': 'wolny', 'tekst': '', 'cykliczna': False}  # szara komórka zakresu, bez napisu
+                wiersz['kolumny'].append(kom)
+            siatka_dnia.append(wiersz)
     poprzedni_dzien = nastepny_dzien = None
     if wybrany_dzien:
         poprzedni_dzien = wybrany_dzien - timedelta(days=1)
@@ -3603,7 +3609,8 @@ def kalendarz_zbiorczy(request):
         'tygodnie': tygodnie,
         'wybrany_dzien': wybrany_dzien,
         'szczegoly': szczegoly,
-        'wiersze_siatki': wiersze_siatki,
+        'kolumny_siatki': kolumny_siatki,
+        'siatka_dnia': siatka_dnia,
         'poprzedni_dzien': poprzedni_dzien,
         'nastepny_dzien': nastepny_dzien,
         'dni_nazwy': ['poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela'],
