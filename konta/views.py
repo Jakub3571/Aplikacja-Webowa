@@ -2610,14 +2610,14 @@ def lekcje(request):
             return redirect('lekcje')
         etykieta = f'{godzina.hour:02d}:{godzina.minute:02d}'
         start_dt = datetime.combine(dzien, godzina)
-        if etykieta not in wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=uczen.id, przerwa=True):
+        if etykieta not in wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=uczen.id):
             if kolizja_lekcji_nauczyciela(nauczyciel, dzien, start_dt, pomijaj_uczen_id=uczen.id):
                 messages.error(request, f'Godzina {etykieta} jest już zajęta inną lekcją.')
             else:
                 messages.error(request, f'Godzina {etykieta} jest poza Twoimi godzinami pracy — zaznacz ją w „Mój tydzień”.')
             return redirect('lekcje')
         data_lekcji = timezone.make_aware(start_dt)
-        _, juz_byla = Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': wybrany_nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom)})
+        Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
         Dostepnosc.objects.get_or_create(
             nauczyciel=nauczyciel, data_od=dzien, data_do=dzien,
             godzina_od=godzina,
@@ -2749,7 +2749,7 @@ def lekcje(request):
                     f'{stary_termin:%d.%m.%Y %H:%M} → {dzien:%d.%m.%Y} {etykieta}.', uczen,
                 )
             else:
-                Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
+                _, juz_byla = Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': wybrany_nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom)})
             Dostepnosc.objects.get_or_create(
                 nauczyciel=wybrany_nauczyciel, data_od=dzien, data_do=dzien,
                 godzina_od=godzina,
@@ -2968,7 +2968,7 @@ def _lekcje_cykliczne_dane(uczen):
 
 def _ustawienia_prowizji():
     """Ustawienia prowizji (singleton) — domyślnie 50 zł / 10 zł."""
-    ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})— is_valid() podmienia instance
+    ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})
     return ust
 
 
