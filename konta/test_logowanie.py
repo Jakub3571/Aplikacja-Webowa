@@ -2732,10 +2732,10 @@ class ZgloszenieKoordynatorTests(TestCase):
         self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00'})
         r2 = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '15:00'})
         self.assertEqual(r2.status_code, 403)
-        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 2)
+        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 1)  # nowe zastępuje stare
         r3 = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '15:00'})
         self.assertIn('już wysłane', r3.json()['blad'])
-        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 2)
+        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 1)  # nowe zastępuje stare
 
     def test_korepetytor_przesun_lekcje_dostaje_403_i_lekcja_zostaje(self):
         self.client.force_login(self.tutor)

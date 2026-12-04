@@ -804,6 +804,7 @@ td.pusto, .pusto { opacity: .6; font-style: italic; }
 }
 
 .cialo-aplikacji { display: flex; align-items: flex-start; }
+.przycisk-menu-mobilne { display: none; }
 
 .bok-lewy {
   position: fixed; top: 0; left: 0; bottom: 0; width: var(--szerokosc-boczka);
@@ -931,3 +932,22 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
   border-right: 1px solid #eef2f7; border-bottom: 1px solid #eef2f7; border-radius: 0; padding: 0.2rem 0.35rem;
 }
 .kalendarz-dzien-kolumny .chip-dzien { display: inline-block; white-space: normal; }
+
+/* ====== Mobile: menu pod przyciskiem ☰, tabele przewijane w swoim okienku ====== */
+@media (max-width: 900px) {
+  .przycisk-menu-mobilne {
+    display: inline-flex; align-items: center; margin: 0.4rem 0 0 0.6rem;
+    background: var(--pasek-niebieski); color: #fff; border: none; border-radius: 6px;
+    padding: 0.45rem 0.8rem; font-weight: 700; font-size: 0.95rem; cursor: pointer;
+  }
+  .bok-lewy {
+    transform: translateX(-105%); transition: transform 0.2s ease;
+    width: min(78vw, 17rem); box-shadow: 3px 0 14px rgba(0, 0, 0, 0.3);
+  }
+  .bok-lewy.otwarty { transform: translateX(0); }
+  .panel-tresc { margin-left: 0 !important; width: 100% !important; }
+  .gora-prawa { position: static; justify-content: flex-end; padding: 0.4rem 0.6rem 0; }
+  .tabela-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tabela { min-width: 34rem; }
+  .kalendarz-dzien-kolumny { overflow-x: auto; }
+}

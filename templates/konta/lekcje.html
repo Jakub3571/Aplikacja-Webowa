@@ -47,7 +47,7 @@
         <tbody>
           {% for w in sekcje.nowi %}
           <tr id="uczen-{{ w.uczen.id }}">
-            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
+            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}{% if jest_nauczycielem or czy_szef %}<div class="podpowiedz">tel: {{ w.uczen.telefon_glowny|default:"—" }} · {{ w.uczen.email_glowny|default:"—" }}{% if w.uczen.notatka_od_rodzica %} · „{{ w.uczen.notatka_od_rodzica }}”{% endif %}</div>{% endif %}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{% if w.lekcja_data %}{{ w.lekcja_data|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td>
@@ -79,7 +79,7 @@
         <tbody>
           {% for w in sekcje.do_potwierdzenia %}
           <tr id="uczen-{{ w.uczen.id }}">
-            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
+            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}{% if jest_nauczycielem or czy_szef %}<div class="podpowiedz">tel: {{ w.uczen.telefon_glowny|default:"—" }} · {{ w.uczen.email_glowny|default:"—" }}{% if w.uczen.notatka_od_rodzica %} · „{{ w.uczen.notatka_od_rodzica }}”{% endif %}</div>{% endif %}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
@@ -127,7 +127,7 @@
         <tbody>
           {% for w in sekcje.odbyla %}
           <tr class="{% if w.czerwony %}wiersz-czerwony{% endif %}" id="uczen-{{ w.uczen.id }}">
-            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
+            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}{% if jest_nauczycielem or czy_szef %}<div class="podpowiedz">tel: {{ w.uczen.telefon_glowny|default:"—" }} · {{ w.uczen.email_glowny|default:"—" }}{% if w.uczen.notatka_od_rodzica %} · „{{ w.uczen.notatka_od_rodzica }}”{% endif %}</div>{% endif %}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>
@@ -201,7 +201,7 @@
         <tbody>
           {% for w in sekcje.nie_odbyla %}
           <tr id="uczen-{{ w.uczen.id }}">
-            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}</td>
+            <td>{{ w.uczen.imie_ucznia }} {{ w.uczen.nazwisko_rodzica }}{% if jest_nauczycielem or czy_szef %}<div class="podpowiedz">tel: {{ w.uczen.telefon_glowny|default:"—" }} · {{ w.uczen.email_glowny|default:"—" }}{% if w.uczen.notatka_od_rodzica %} · „{{ w.uczen.notatka_od_rodzica }}”{% endif %}</div>{% endif %}</td>
             <td>{{ w.uczen.korepetytor }}</td>
             <td>{{ w.uczen.przedmioty_z_poziomami }}</td>
             <td>{{ w.lekcja_data|date:"d.m.Y H:i" }}</td>

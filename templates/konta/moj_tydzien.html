@@ -53,7 +53,7 @@
           <span class="zakres-pusty">wolny dzień</span>
           {% endif %}
           {% for lekcja in dzien.lekcje %}
-          <span class="zakres-pigulka pigulka-lekcja{% if lekcja.odwolana %} pigulka-odwolana{% endif %}{% if lekcja.bez_feedbacku %} pigulka-bez-feedbacku{% endif %}">
+          <span class="zakres-pigulka pigulka-lekcja{% if lekcja.odwolana %} pigulka-odwolana{% endif %}{% if lekcja.bez_feedbacku %} pigulka-bez-feedbacku{% endif %}" title="tel: {{ lekcja.uczen.telefon_glowny|default:"—" }} · e-mail: {{ lekcja.uczen.email_glowny|default:"—" }}{% if lekcja.uczen.notatka_od_rodzica %} · notatka od rodzica: {{ lekcja.uczen.notatka_od_rodzica }}{% endif %}">
             📅 {{ lekcja.uczen }} · {{ lekcja.przedmiot }} · {{ lekcja.godzina }}–{{ lekcja.koniec }}{% if lekcja.odwolana %} (odwołana){% endif %}
                         {% if not lekcja.odwolana %}
             <a class="lekcja-ocena" href="{% url 'ocena_lekcji' lekcja.id %}" title="Formularz po lekcji{% if lekcja.ma_ocene %} — wypełniony{% endif %}">{% if lekcja.bez_feedbacku %}<strong>FEEDBACK</strong>{% else %}✎{% if lekcja.ma_ocene %} ✅{% endif %}{% endif %}</a>

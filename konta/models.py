@@ -600,6 +600,9 @@ class Lekcja(models.Model):
         verbose_name = 'lekcja'
         verbose_name_plural = 'lekcje'
         ordering = ['data']
+        constraints = [
+            models.UniqueConstraint(fields=['uczen', 'data'], name='unikalna_lekcja_uczen_data'),
+        ]
 
     def __str__(self):
         return f'{self.uczen}: {self.data:%d.%m.%Y %H:%M}'

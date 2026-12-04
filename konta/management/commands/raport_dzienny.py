@@ -228,6 +228,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         dzis = timezone.localdate()
+        # dedup dnia: drugi run tego samego dnia (cron + reczny Run) nie wysyla maila ponownie
+        plik_stanu = Path(settings.BASE_DIR) / '.ostatni_raport_dzienny.txt'
+        if plik_stanu.exists() and plik_stanu.read_text(encoding='utf-8').strip() == str(dzis):
+            self.stdout.write(f'Raport dzienny za {dzis} byl juz dzis wyslany — pomijam.')
+            return
         nowi = Uczen.objects.filter(
             dodano__date=dzis).select_related('umowil').order_by('dodano')
         odbiorcy = list(getattr(settings, 'EMAILE_POWIADOMIEN', []))
@@ -263,6 +268,10 @@ class Command(BaseCommand):
             mail = EmailMessage(subject=temat, body=tresc, to=odbiorcy)
             mail.attach(nazwa_pliku, xlsx, XLSX_TYP)
             mail.send()
+            try:
+                plik_stanu.write_text(str(dzis), encoding='utf-8')
+            except OSError:
+                pass
             self.stdout.write(
                 f'Raport dzienny wyslany ({len(nowi)} nowych uczniow, '
                 f'zalacznik {nazwa_pliku}, {len(xlsx) // 1024} KB).'

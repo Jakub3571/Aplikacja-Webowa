@@ -12,7 +12,8 @@
     <span class="uzytkownik-chip" title="{{ user.get_full_name|default:user.username }}">{{ user.get_full_name|default:user.username }}</span>
   </div>
   <div class="cialo-aplikacji">
-    <aside class="bok-lewy">
+    <button type="button" id="menu-mobilne" class="przycisk-menu-mobilne" aria-label="Menu">☰ Menu</button>
+    <aside class="bok-lewy" id="bok-lewy">
       <a class="marka bok-marka" href="{% url 'pulpit' %}">
         <img src="{% static 'img/logo.jpg' %}?v={{ wersja_statycznych }}" alt="logo" class="marka-logo">
         <span class="marka-nazwa">Nowoczesne<br>Korepetycje</span>
@@ -70,5 +71,22 @@
     </main>
   </div>
 </div>
+<script>
+  (function () {
+    var btn = document.getElementById('menu-mobilne');
+    var bok = document.getElementById('bok-lewy');
+    if (!btn || !bok) return;
+    btn.addEventListener('click', function () { bok.classList.toggle('otwarty'); });
+    document.addEventListener('click', function (e) {
+      if (bok.classList.contains('otwarty') && !bok.contains(e.target) && !btn.contains(e.target)) {
+        bok.classList.remove('otwarty');
+      }
+    });
+    bok.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('click', function () { bok.classList.remove('otwarty'); });
+    });
+  })();
+</script>
 
+{% endblock %}
 {% endblock %}

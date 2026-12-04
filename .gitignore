@@ -7,3 +7,4 @@ db.sqlite3
 logi_maili.txt
 staticfiles/
 .cache/
+.ostatni_raport_dzienny.txt

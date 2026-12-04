@@ -260,7 +260,7 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
     reszta_miesiaca = forms.DecimalField(
         label='kwota za resztę miesiąca (zł) — opcjonalnie, tylko przy zmianie na płatność okresową',
         required=False, min_value=0, max_digits=8, decimal_places=2,
-        help_text='wpisz kwotę ręcznie albo zostaw puste — zmiana rodzaju dotyczy tylko przyszłości',
+        help_text='wpisz kwotę ręcznie albo zostaw puste — zmiana rodzaju dotyczy tylko przyszłości. UWAGA: przy „z góry do 30 czerwca” i płatnościach okresowych aplikacja sama niczego nie dolicza do następnego okresu — liczy się tylko „kwota za okres” (to celowe).',
     )
 
     class Meta:
