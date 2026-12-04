@@ -263,5 +263,5 @@ class WyszukiwanieSekcjiTests(TestCase):
     def test_zakladka_nazywa_sie_krotko_umowieni(self):
         self.client.force_login(self.admin)
         r = self.client.get('/uczniowie/')
-        self.assertContains(r, '>Umówieni</a>')
+        self.assertContains(r, 'Umówieni</a>')
         self.assertNotContains(r, 'Umówieni uczniowie</a>')

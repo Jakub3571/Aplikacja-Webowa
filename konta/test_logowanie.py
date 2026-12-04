@@ -476,8 +476,8 @@ class NauczycieleTests(TestCase):
         r = self.client.get('/uczniowie/', {'rok': 2026, 'miesiac': 10, 'dzien': 5})
         self.assertContains(r, 'Jan Kowalski')
         # przedmioty sa teraz kolorowane wg poziomu (span.przedmiot-poziom)
-        self.assertContains(r, 'przedmiot-poziom poziom-podstawowka">angielski (podstawówka)')
-        self.assertContains(r, 'matematyka (')
+        self.assertContains(r, 'przedmiot-poziom poziom-podstawowka">angielski<')
+        self.assertContains(r, '>matematyka<')
         self.assertContains(r, 'nauczyciel-grupa') # nazwisko + przedmioty w jednej grupie z lewej
 
 class PlatnosciTests(TestCase):
@@ -1456,7 +1456,7 @@ class NauczycielTylkoKalendarzTests(TestCase):
         self.client.force_login(self.nauczyciel_user)
         r = self.client.get('/pulpit/', follow=True)
         html = r.content.decode()
-        self.assertIn('Mój kalendarz', html)
+        self.assertIn('Mój tydzień', html)
         self.assertNotIn(f'>Uczniowie</a>', html)
 
     def test_pracownik_widzi_uczniow_normalnie(self):
@@ -2241,7 +2241,7 @@ class KalendarzZbiorczyTests(TestCase):
         r = self.client.get(f'/kalendarz/?dzien={dzis.day}')
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'kalendarz-dzien-widok')
-        self.assertContains(r, 'dzien-wiersz-godzina')
+        self.assertContains(r, 'dzien-wiersz-nauczyciela')
         self.assertContains(r, 'strzalka-wroc')
         self.assertContains(r, 'z Kasia Nowak')
         self.assertContains(r, 'Jan Kowalski')
@@ -2303,10 +2303,10 @@ class KalendarzZbiorczyTests(TestCase):
         dzis = date.today()
         r = self.client.get(f'/kalendarz/?dzien={dzis.day}')
         self.assertContains(r, 'kalendarz-dzien-siata')
-        self.assertContains(r, 'dzien-kolumna-naglowek')
+        self.assertContains(r, 'dzien-nauczyciel-naglowek')
         self.assertContains(r, 'Jan Kowalski')      # nagłówek kolumny korepetytora
-        self.assertContains(r, '06:00')              # pierwsza godzina
-        self.assertContains(r, '21:00')              # ostatnia godzina (okno 6–21)
+        self.assertContains(r, '16:00')             # zakres korepetytora od 16:00
+        self.assertContains(r, '20:00')             # zakres korepetytora do 20:00
         self.assertContains(r, 'z Kasia Nowak')      # lekcja w komórce
         self.assertContains(r, 'komorka-lekcja')     # zielona komórka lekcji 17:00
         self.assertContains(r, 'komorka-wolny')      # szara komórka zakresu 16:00–20:00

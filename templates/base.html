@@ -4,7 +4,7 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>{% block tytul %}Panel pracowniczy{% endblock %}</title>
+        <title>{% block tytul %}Nowoczesne Korepetycje{% endblock %}</title>
         <link rel="stylesheet" href="{% static 'css/style.css' %}?v={{ wersja_statycznych }}" />
         <link rel="icon" type="image/jpeg" href="{% static 'img/logo.jpg' %}?v={{ wersja_statycznych }}" />
         <link rel="apple-touch-icon" href="{% static 'img/logo.jpg' %}?v={{ wersja_statycznych }}" />
@@ -64,6 +64,13 @@
             }
             setTimeout(zamknijKomunikaty, 7000);
             document.addEventListener('click', zamknijKomunikaty);
+            // textarea: statyczna (bez recznego rozsuwania) i sama rosnie wraz z tekstem
+            document.querySelectorAll('textarea').forEach(function (t) {
+                t.style.overflow = 'hidden';
+                function rosnij() { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+                t.addEventListener('input', rosnij);
+                rosnij();
+            });
         </script>
 
 

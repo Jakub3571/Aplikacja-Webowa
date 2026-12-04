@@ -594,7 +594,7 @@ def wyslij_powiadomienie_o_uczniu(request, uczen):
     )
     try:
         send_mail(
-            'Nowy uczeń — Panel pracowniczy',
+            'Nowy uczeń Nowoczesne Korepetycje',
             tresc,
             None,
             odbiorcy,
@@ -3066,7 +3066,7 @@ def platnosci(request):
         tresc = 'Raport zapłaconych płatności:\n\n' + '\n'.join(linie) + podsumowanie
         try:
             send_mail(
-                'Raport zapłaconych płatności — Panel pracowniczy',
+                'Raport zapłaconych płatności Nowoczesne Korepetycje',
                 tresc,
                 None,
                 [email_odbiorcy],
@@ -3265,7 +3265,7 @@ def uzytkownicy(request):
             )
             try:
                 send_mail(
-                    'Nowe konto użytkownika — Panel pracowniczy',
+                    'Nowe konto użytkownika Nowoczesne Korepetycje',
                     tresc_szefa,
                     None,
                     odbiorcy_szefa,
@@ -3456,10 +3456,12 @@ def kalendarz_zbiorczy(request):
     nazwy = {n.id: f'{n.imie} {n.nazwisko}'.strip().lower() for n in nauczyciele}
 
     zakresy_dni = {}
+    pierwszy_zakres_id = {}
     for termin in Dostepnosc.objects.filter(
         data_od__gte=pierwszy, data_od__lt=pierwszy_nastepnego
     ).select_related('nauczyciel').order_by('nauczyciel_id', 'data_od', 'godzina_od'):
         klucz = (termin.nauczyciel_id, termin.data_od)
+        pierwszy_zakres_id[klucz] = min(pierwszy_zakres_id.get(klucz, termin.id), termin.id)
         s = datetime.combine(termin.data_od, termin.godzina_od)
         e = datetime.combine(termin.data_od, termin.godzina_do)
         lista = zakresy_dni.setdefault(klucz, [])
@@ -3553,49 +3555,46 @@ def kalendarz_zbiorczy(request):
                 'zakresy': [f'{s.strftime("%H:%M")}–{e.strftime("%H:%M")}' for s, e in zakresy],
             })
 
-    # widok dnia jako SIATKA: kolumny = korepetytorzy (imię nazwisko + przedmioty),
-    # wiersze = godziny 6:00–21:00; komórka = szara (wolny), zielona (lekcja jednorazowa),
-    # niebieska (lekcja cykliczna); lekcja siedzi w wierszu swojej pełnej godziny
-    siatka_dnia = []
-    kolumny = []
+    # widok dnia: KOLUMNY = korepetytorzy tego dnia obok siebie, w kolejności w jakiej pierwsi
+    # zaznaczyli zakres (po id Dostepnosc; sama lekcja bez zakresu na końcu); w każdej kolumnie
+    # wszystko PIONOWO: szary chip zakresu godzin + chipy lekcji (godzina, uczeń, przedmiot)
+    wiersze_siatki = []
     if wybrany_dzien:
-        # tylko korepetytorzy, którzy tego dnia pracują (mają zaznaczony zakres lub lekcję)
-        for n in nauczyciele:
-            if not zakresy_dni.get((n.id, wybrany_dzien)) and not lekcje_dni.get((n.id, wybrany_dzien)):
-                continue
+        aktywni = [
+            n for n in nauczyciele
+            if zakresy_dni.get((n.id, wybrany_dzien)) or lekcje_dni.get((n.id, wybrany_dzien))
+        ]
+        aktywni.sort(key=lambda n: (pierwszy_zakres_id.get((n.id, wybrany_dzien), 10**9), n.nazwisko, n.imie))
+        for n in aktywni:
             przedmioty = [
                 {'przedmiot': p.przedmiot, 'klasa': _klasa_poziomu(p.poziom)}
                 for p in sorted(n.przedmioty.all(), key=lambda p: p.przedmiot)
             ]
-            kolumny.append({'n': n, 'nazwa': f'{n.imie} {n.nazwisko}'.strip(), 'przedmioty': przedmioty})
-        for h in range(6, 22):
-            wiersz = {'etykieta': f'{h:02d}:00', 'kolumny': []}
-            for kol in kolumny:
-                n = kol['n']
-                kom = {'typ': '', 'tekst': '', 'cykliczna': False}
-                lekcje_h = [
-                    l for l in lekcje_dni.get((n.id, wybrany_dzien), [])
-                    if timezone.localtime(l.data).hour == h
-                ]
-                if lekcje_h:
-                    l = lekcje_h[0]
-                    start = timezone.localtime(l.data)
-                    karta = l.przedmiot_karta
-                    kom = {
-                        'typ': 'lekcja',
-                        'cykliczna': l.uczen.zajecia_cykliczne,
-                        'tekst': (
-                            f'{start:%H:%M}–{(start + timedelta(minutes=GODZINA_LEKCJI)):%H:%M} · z {l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica}'
-                            f' — {karta.przedmiot if karta else l.uczen.przedmiot} ({karta.poziom if karta else l.uczen.poziom})'
-                            f' · umówił: {l.uczen.kto_umowil}'
-                        ),
-                    }
-                else:
-                    h_dt = datetime.combine(wybrany_dzien, time(h, 0))
-                    if any(st <= h_dt < e for st, e in zakresy_dni.get((n.id, wybrany_dzien), [])):
-                        kom = {'typ': 'wolny', 'tekst': '', 'cykliczna': False}  # szara komórka zakresu, bez napisu
-                wiersz['kolumny'].append(kom)
-            siatka_dnia.append(wiersz)
+            komorki = []
+            # najpierw zakresy godzin dnia (szare chipy), potem lekcje (posortowane po godzinie) — wszystko pionowo
+            for s_z, e_z in zakresy_dni.get((n.id, wybrany_dzien), []):
+                komorki.append({
+                    'typ': 'wolny', 'cykliczna': False, 'godzina': s_z,
+                    'tekst': f'{s_z:%H:%M}–{e_z:%H:%M}',
+                })
+            for l in sorted(lekcje_dni.get((n.id, wybrany_dzien), []), key=lambda x: x.data):
+                start_l = timezone.localtime(l.data)
+                karta = l.przedmiot_karta
+                komorki.append({
+                    'typ': 'lekcja', 'cykliczna': l.uczen.zajecia_cykliczne,
+                    'godzina': start_l.replace(tzinfo=None),
+                    'tekst': (
+                        f'{start_l:%H:%M}–{(start_l + timedelta(minutes=GODZINA_LEKCJI)):%H:%M} · z {l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica}'
+                        f' — {karta.przedmiot if karta else l.uczen.przedmiot} ({karta.poziom if karta else l.uczen.poziom})'
+                        f' · umówił: {l.uczen.kto_umowil}'
+                    ),
+                })
+            komorki.sort(key=lambda k: k['godzina'])
+            wiersze_siatki.append({
+                'nazwa': f'{n.imie} {n.nazwisko}'.strip(),
+                'przedmioty': przedmioty,
+                'komorki': komorki,
+            })
     poprzedni_dzien = nastepny_dzien = None
     if wybrany_dzien:
         poprzedni_dzien = wybrany_dzien - timedelta(days=1)
@@ -3604,8 +3603,7 @@ def kalendarz_zbiorczy(request):
         'tygodnie': tygodnie,
         'wybrany_dzien': wybrany_dzien,
         'szczegoly': szczegoly,
-        'siatka_dnia': siatka_dnia,
-        'kolumny': kolumny,
+        'wiersze_siatki': wiersze_siatki,
         'poprzedni_dzien': poprzedni_dzien,
         'nastepny_dzien': nastepny_dzien,
         'dni_nazwy': ['poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela'],
@@ -5116,7 +5114,7 @@ def raport_rozliczen(request):
         nazwa_pliku = f'raport_rozliczen_{rok}-{miesiac:02d}.csv'
         try:
             mail = EmailMessage(
-                subject=f'[{miesiac:02d}.{rok}] Raport rozliczeń — panel pracowniczy',
+                subject=f'[{miesiac:02d}.{rok}] Raport rozliczeń Nowoczesne Korepetycje',
                 body=f'W załączniku raport rozliczeń za {miesiac:02d}.{rok} (CSV: osoba, liczba godzin, kwoty).',
                 to=[email],
             )

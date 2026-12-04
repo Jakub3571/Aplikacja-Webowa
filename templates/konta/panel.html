@@ -1,63 +1,74 @@
 {% extends 'base.html' %}
+{% load static %}
 
-{% block tytul %}Panel pracowniczy{% endblock %}
+{% block tytul %}Nowoczesne Korepetycje{% endblock %}
 
 {% block tresc %}
-<div class="opakowanie">
-  <header class="pasek">
-    <span>👤 {% if user.nauczyciel_id %}Mój kalendarz{% else %}Panel pracowniczy{% endif %}</span>
-    <nav>
-      <a href="{% url 'zmiana_hasla' %}">Zmień hasło</a>
-      <a href="{% url 'wyloguj' %}">Wyloguj się</a>
-    </nav>
+<div class="aplikacja">
+  <div class="gora-prawa">
     {% if ZGŁOSZENIA_AKTYWNE is not None %}
-    <a href="{% url 'zgloszenia' %}" class="zgloszenia-float" title="Aktywne zgłoszenia">✉ Zgłoszenia{% if ZGŁOSZENIA_AKTYWNE > 0 %} <span class="badge-czerwony">{{ ZGŁOSZENIA_AKTYWNE }}</span>{% endif %}</a>
+    <a href="{% url 'zgloszenia' %}" class="zgloszenia-gora" title="Aktywne zgłoszenia">✉ Zgłoszenia{% if ZGŁOSZENIA_AKTYWNE > 0 %} <span class="badge-czerwony">{{ ZGŁOSZENIA_AKTYWNE }}</span>{% endif %}</a>
     {% endif %}
-  </header>
+    <span class="uzytkownik-chip" title="{{ user.get_full_name|default:user.username }}">{{ user.get_full_name|default:user.username }}</span>
+  </div>
+  <div class="cialo-aplikacji">
+    <aside class="bok-lewy">
+      <a class="marka bok-marka" href="{% url 'pulpit' %}">
+        <img src="{% static 'img/logo.jpg' %}?v={{ wersja_statycznych }}" alt="logo" class="marka-logo">
+        <span class="marka-nazwa">Nowoczesne<br>Korepetycje</span>
+      </a>
+      {% if user.nauczyciel_id %}
+      <nav class="zakladki">
+        <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Zadania</a>
+        <a href="{% url 'moj_tydzien' %}" class="{% if request.resolver_match.url_name == 'moj_tydzien' %}aktywna{% endif %}">Mój tydzień</a>
+        <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">Umówieni</a>
+      </nav>
+      {% else %}
+      <nav class="zakladki">
+        {% if request.user.is_superuser %}
+        <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Zadania</a>
+        <a href="{% url 'uczniowie' %}" class="{% if request.resolver_match.url_name == 'uczniowie' %}aktywna{% endif %}">Uczniowie</a>
+        <a href="{% url 'baza_uczniow' %}" class="{% if request.resolver_match.url_name == 'baza_uczniow' %}aktywna{% endif %}">Baza uczniów</a>
+        <a href="{% url 'archiwum' %}" class="{% if request.resolver_match.url_name == 'archiwum' %}aktywna{% endif %}">Archiwum</a>
+        <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">Umówieni</a>
+        <a href="{% url 'kalendarz_zbiorczy' %}" class="{% if request.resolver_match.url_name == 'kalendarz_zbiorczy' %}aktywna{% endif %}">Kalendarz</a>
+        <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
+        <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
+        <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
+        {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
-  {% if user.nauczyciel_id %}
-  <nav class="zakladki">
-    <a href="{% url 'moj_tydzien' %}" class="{% if request.resolver_match.url_name == 'moj_tydzien' %}aktywna{% endif %}">🗓 Mój tydzień</a>
-    <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">📚 Umówieni</a>
-  </nav>
-  <div class="pasek-nauczyciela">{{ user.nauczyciel.imie }} {{ user.nauczyciel.nazwisko }} — {{ user.nauczyciel.przedmioty_tekst }}</div>
-  {% endif %}
 
-    {% if not user.nauczyciel_id %}
-  <nav class="zakladki">
-    {% if request.user.is_superuser %}
-    <a href="{% url 'uczniowie' %}" class="{% if request.resolver_match.url_name == 'uczniowie' %}aktywna{% endif %}">Uczniowie</a>
-    <a href="{% url 'baza_uczniow' %}" class="{% if request.resolver_match.url_name == 'baza_uczniow' %}aktywna{% endif %}">Baza uczniów</a>
-    <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Start</a>
-    <a href="{% url 'archiwum' %}" class="{% if request.resolver_match.url_name == 'archiwum' %}aktywna{% endif %}">Archiwum</a>
-    <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">Umówieni</a>
-    <a href="{% url 'kalendarz_zbiorczy' %}" class="{% if request.resolver_match.url_name == 'kalendarz_zbiorczy' %}aktywna{% endif %}">Kalendarz</a>
-    <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
-    <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
-    <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
-    {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
-
-   
-    {% else %}
-    <a href="{% url 'uczniowie' %}" class="{% if request.resolver_match.url_name == 'uczniowie' %}aktywna{% endif %}">Uczniowie</a>
-    <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">Umówieni</a>
-    <a href="{% url 'archiwum' %}" class="{% if request.resolver_match.url_name == 'archiwum' %}aktywna{% endif %}">Archiwum</a>
+        {% else %}
+        <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Zadania</a>
+        <a href="{% url 'uczniowie' %}" class="{% if request.resolver_match.url_name == 'uczniowie' %}aktywna{% endif %}">Uczniowie</a>
+        <a href="{% url 'lekcje' %}" class="{% if request.resolver_match.url_name == 'lekcje' %}aktywna{% endif %}">Umówieni</a>
+        <a href="{% url 'archiwum' %}" class="{% if request.resolver_match.url_name == 'archiwum' %}aktywna{% endif %}">Archiwum</a>
 {% if czy_koordynator_ctx %}
-    <a href="{% url 'kalendarz_zbiorczy' %}" class="{% if request.resolver_match.url_name == 'kalendarz_zbiorczy' %}aktywna{% endif %}">Kalendarz</a>
-    <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Start</a>
-    <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
-    <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
-    <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
-    {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
-   
-    {% endif %}
-    {% endif %}
-  </nav>
-  {% endif %}
+        <a href="{% url 'kalendarz_zbiorczy' %}" class="{% if request.resolver_match.url_name == 'kalendarz_zbiorczy' %}aktywna{% endif %}">Kalendarz</a>
+        <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
+        <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
+        <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
+        {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
-  <main class="panel-tresc">
-    {% block panel %}{% endblock %}
-  </main>
+        {% endif %}
+        {% endif %}
+      </nav>
+      {% endif %}
+      <div class="bok-dol">
+        <a href="{% url 'zmiana_hasla' %}" class="przycisk-boczny">Zmień hasło</a>
+        <a href="{% url 'wyloguj' %}" class="przycisk-boczny przycisk-wyloguj">Wyloguj się</a>
+      </div>
+    </aside>
+
+    <main class="panel-tresc">
+      {% if user.nauczyciel_id %}
+      <div class="pasek-nauczyciela">{{ user.nauczyciel.imie }} {{ user.nauczyciel.nazwisko }} — {{ user.nauczyciel.przedmioty_tekst }}</div>
+      {% endif %}
+      <div class="opakowanie">
+        {% block panel %}{% endblock %}
+      </div>
+    </main>
+  </div>
 </div>
 
 {% endblock %}

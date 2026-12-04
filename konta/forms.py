@@ -101,6 +101,12 @@ class FormularzUcznia(forms.ModelForm):
         help_text='Odznacz, jeśli link ma być wysłany później ręcznie.',
     )
 
+    uczen_imie_nazwisko = forms.CharField(
+        label='Uczeń — imię i nazwisko',
+        max_length=200,
+        widget=forms.TextInput(attrs={'placeholder': 'np. Kasia Nowak'}),
+    )
+
     przedmiot = forms.ChoiceField(
         label='przedmiot',
         choices=WYBIERZ_PRZEDMIOT,
@@ -116,7 +122,6 @@ class FormularzUcznia(forms.ModelForm):
     godzina_pierwszej_lekcji = forms.ChoiceField(
         label='godzina 1. lekcji',
         choices=GODZINY_LEKCJI,
-        help_text='Godziny pojawiają się po wybraniu daty, przedmiotu i poziomu — wolne terminy co 5 min (zajęte lekcje i przerwy są pomijane).',
     )
 
     class Meta:
@@ -131,23 +136,20 @@ class FormularzUcznia(forms.ModelForm):
         widgets = {
             'notatka_od_rodzica': forms.Textarea(attrs={'rows': 4}),
         }
-        help_texts = {
-            'imie_ucznia': 'Samo imię ucznia',
-            'nazwisko_rodzica': 'Nazwisko rodzica (uczeń nosi nazwisko rodzica)',
-            'rodzic': 'Imię i nazwisko rodzica do kontaktu',
-            'szkola': 'Np. „SP 12 w Warszawie” — opcjonalnie',
-            'telefon_glowny': 'Główny numer do kontaktu z rodzicem — opcjonalny; brak wpisz jako "-"',
-            'email_glowny': 'Główny adres e-mail do kontaktu — opcjonalny; brak wpisz jako "-"',
-            'telefon_dodatkowy': 'Zapasowy numer telefonu',
-            'email_dodatkowy': 'Zapasowy adres e-mail',
-            'notatka_od_rodzica': 'Dodatkowe informacje od rodzica',
-        }
         error_messages = {
             'email_glowny': {'invalid': 'Wpisz poprawny adres e-mail.'},
             'email_dodatkowy': {'invalid': 'Wpisz poprawny adres e-mail.'},
         }
 
     def __init__(self, *args, przedmiot=None, poziom=None, **kwargs):
+        # jedno pole "imię i nazwisko" ucznia; stare osobne POST-y (imie_ucznia + nazwisko_rodzica)
+        # scalamy tutaj, zeby dzialaly tak samo jak nowy formularz
+        if args and hasattr(args[0], 'get') and hasattr(args[0], 'copy') and not args[0].get('uczen_imie_nazwisko'):
+            dane = args[0].copy()
+            dane['uczen_imie_nazwisko'] = (
+                f"{args[0].get('imie_ucznia') or ''} {args[0].get('nazwisko_rodzica') or ''}"
+            ).strip()
+            args = (dane,) + args[1:]
         super().__init__(*args, **kwargs)
         # w kalendarzu tylko dzień dzisiejszy i przyszłe (przeszłe są wyszarzone i blokowane)
         self.fields['data_pierwszej_lekcji'].widget.attrs['min'] = date.today().isoformat()
@@ -184,11 +186,14 @@ class FormularzUcznia(forms.ModelForm):
                 )
                 for n in nauczyciele
             ],
-        help_text='Lista korepetytorów pojawia się po wybraniu daty, przedmiotu, poziomu i godziny — tylko dostępni o wybranej godzinie.',
         )
         for nazwa, pole in self.fields.items():
             pole.required = True
             pole.widget.attrs['required'] = True
+        # imię i nazwisko ucznia wpisuje się w JEDNYM polu uczen_imie_nazwisko (rozdzielane w clean)
+        for nazwa in ('imie_ucznia', 'nazwisko_rodzica'):
+            self.fields[nazwa].required = False
+            self.fields[nazwa].widget.attrs.pop('required', None)
         # pola "na zapas", szkoła i notatka są opcjonalne — bez nich też można dodać ucznia
         for opcjonalne in ('telefon_glowny', 'email_glowny', 'telefon_dodatkowy', 'email_dodatkowy', 'notatka_od_rodzica', 'szkola'):
             if opcjonalne in self.fields:
@@ -224,6 +229,16 @@ class FormularzUcznia(forms.ModelForm):
 
     def clean(self):
         dane = super().clean()
+        pelne = (dane.get('uczen_imie_nazwisko') or '').strip()
+        if pelne:
+            czesci = pelne.split(None, 1)
+            dane['imie_ucznia'] = czesci[0]
+            dane['nazwisko_rodzica'] = czesci[1] if len(czesci) > 1 else czesci[0]
+        if self.instance and self.instance.pk:
+            dane['imie_ucznia'] = dane.get('imie_ucznia') or self.instance.imie_ucznia
+            dane['nazwisko_rodzica'] = dane.get('nazwisko_rodzica') or self.instance.nazwisko_rodzica
+        if not dane.get('imie_ucznia') or not dane.get('nazwisko_rodzica'):
+            raise forms.ValidationError('Wpisz imię i nazwisko ucznia (np. Kasia Nowak).')
         data = dane.get('data_pierwszej_lekcji')
         godzina = dane.get('godzina_pierwszej_lekcji')
         if data and data < date.today():
@@ -533,7 +548,6 @@ class FormularzPrzedmiotuUcznia(forms.Form):
     godzina_pierwszej_lekcji = forms.ChoiceField(
         label='godzina 1. lekcji',
         choices=GODZINY_LEKCJI,
-        help_text='Po wybraniu daty i korepetytora pokażą się jego wolne godziny (siatka lekcja+przerwa).',
     )
 
     def ustaw_korepetytorow(self, przedmiot=None, poziom=None, wybrany=None):

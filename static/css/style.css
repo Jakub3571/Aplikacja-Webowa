@@ -785,3 +785,129 @@ td.pusto, .pusto { opacity: .6; font-style: italic; }
 .baza-filtry label.wiersz { flex-direction: row; align-items: center; }
 
 .strzalka-off { opacity: .3; pointer-events: none; }
+/* ====== Redesign wizualny: niebieski lewy sidebar, pelna siatka tabel, jednolite przyciski ====== */
+:root {
+  --pasek-niebieski: #1e3a8a; --pasek-niebieski-jasny: #2b4ea8;
+  --szerokosc-boczka: 232px; --wysokosc-paska: 56px;
+}
+
+.marka { display: flex; align-items: center; gap: 0.6rem; text-decoration: none; min-width: 0; }
+.marka-logo { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
+.marka-nazwa { color: #fff; font-weight: 700; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zgloszenia-gora {
+  border-radius: 6px; padding: 0.35rem 0.7rem; font-size: 0.85rem; font-weight: 600;
+  text-decoration: none; white-space: nowrap;
+}
+.uzytkownik-chip {
+  border-radius: 6px; padding: 0.35rem 0.7rem; font-size: 0.85rem; font-weight: 600;
+  white-space: nowrap; max-width: 15rem; overflow: hidden; text-overflow: ellipsis;
+}
+
+.cialo-aplikacji { display: flex; align-items: flex-start; }
+
+.bok-lewy {
+  position: fixed; top: 0; left: 0; bottom: 0; width: var(--szerokosc-boczka);
+  background: var(--pasek-niebieski); display: flex; flex-direction: column; gap: 0.75rem;
+  padding: 1rem 0.6rem 0.75rem; overflow-y: auto; z-index: 800;
+}
+.bok-marka { align-items: flex-start; margin-bottom: 0.4rem; }
+.bok-marka .marka-nazwa { white-space: normal; line-height: 1.15; font-size: 1rem; }
+.zakladki { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; margin-bottom: 0; }
+.zakladki a {
+  display: flex; align-items: center; gap: 0.55rem; flex: none; text-align: left;
+  padding: 0.55rem 0.7rem; border: none; border-radius: 8px; background: transparent;
+  color: rgba(255, 255, 255, 0.85); text-decoration: none; font-weight: 600; font-size: 0.92rem;
+  white-space: nowrap; opacity: 1;
+}
+.zakladki a:hover { background: rgba(255, 255, 255, 0.14); color: #fff; opacity: 1; }
+.zakladki a.aktywna { background: #fff; color: var(--pasek-niebieski); opacity: 1; }
+.bok-dol { display: flex; gap: 0.5rem; }
+.przycisk-boczny {
+  flex: 1; text-align: center; padding: 0.5rem 0.3rem; border-radius: 6px; font-size: 0.8rem;
+  font-weight: 600; background: rgba(255, 255, 255, 0.14); color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.4); text-decoration: none; white-space: nowrap;
+}
+.przycisk-boczny:hover { background: rgba(255, 255, 255, 0.28); }
+.przycisk-wyloguj { background: #dc2626; border-color: #dc2626; }
+.przycisk-wyloguj:hover { background: #b91c1c; }
+
+/* zgłoszenia + zalogowany użytkownik pływająco z prawej góry */
+.gora-prawa {
+  position: fixed; top: 0.6rem; right: 0.6rem; z-index: 1200;
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.gora-prawa .zgloszenia-gora, .gora-prawa .uzytkownik-chip {
+  background: var(--karta); color: var(--tekst); border: 1px solid var(--ramka);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+.gora-prawa .zgloszenia-gora:hover { border-color: var(--akcent); color: var(--akcent-ciemny); }
+
+.panel-tresc {
+  flex: 1; min-width: 0; width: calc(100% - var(--szerokosc-boczka));
+  margin-left: var(--szerokosc-boczka);
+}
+.panel-tresc .opakowanie { width: 100%; max-width: 90rem; margin: 0 auto; padding: 1rem; }
+
+/* ====== Kalendarz - widok dnia: wiersze = korepetytorzy (kolejnosc pierwszego zakresu), kolumny = godziny, chipy centralnie ====== */
+.kalendarz-dzien-siata { overflow-x: auto; }
+.kalendarz-dzien-siata .dzien-wiersz,
+.kalendarz-dzien-siata .dzien-wiersz-godzina,
+.kalendarz-dzien-siata .dzien-wiersz-nauczyciela {
+  display: grid;
+  grid-template-columns: 11rem repeat(var(--godziny, 16), minmax(3.6rem, 1fr));
+}
+.kalendarz-dzien-siata .dzien-nauczyciel-etykieta,
+.kalendarz-dzien-siata .dzien-nauczyciel-naglowek {
+  padding: 0.4rem 0.5rem; border-right: 1px solid #eef2f7; border-bottom: 1px solid #eef2f7;
+  background: #f8fafc; font-size: 0.85rem; display: flex; flex-direction: column; justify-content: center;
+  align-self: stretch; position: sticky; left: 0; z-index: 1;
+}
+.kalendarz-dzien-siata .dzien-godzina-etykieta { text-align: center; font-size: 0.72rem; padding: 0.3rem 0.1rem; border-bottom: 1px solid #eef2f7; }
+.kalendarz-dzien-siata .dzien-komorka {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+}
+.kalendarz-dzien-siata .chip-dzien { white-space: normal; font-size: 0.72rem; }
+
+/* ====== Poprawki v4: hover przyciskow (niebieskie tlo + bialy tekst), podswietlanie linkow, textarea bez recznego rozsuwania ====== */
+.formularz textarea, #okno-zazalenia textarea { resize: none; }
+
+/* kazdy przycisk na hover: niebieskie tlo + bialy tekst (jednolite wszedzie) */
+button:hover:not(:disabled),
+.przycisk-maly:hover, .przycisk-zaplac:hover, .przycisk-usun:hover, .przycisk-kalendarz:hover:not(:disabled),
+.przycisk-pigulka:hover, .przycisk-odwolaj:hover, .przycisk-przywroc:hover, .przycisk-usun-slot:hover,
+.cb:hover, .mini-strz:hover:not(:disabled), a.strzalka:hover, .kafelek:hover:not(.kafelek-zajety):not(.kafelek-zaznaczony),
+.zakres-dodaj:hover, .umowa-tak:hover, .umowa-nie:hover, .zgloszenia-gora:hover {
+  background: var(--akcent) !important; color: #fff !important; border-color: var(--akcent) !important;
+}
+/* przyciski w niebieskim sidebarze: na hover odwrotnie (bialy przycisk, niebieski tekst) */
+.bok-lewy .przycisk-boczny:hover {
+  background: #fff !important; color: var(--pasek-niebieski) !important; border-color: #fff !important;
+}
+/* linki/napisy w tresci panelu: na hover ladne niebieskie podswietlenie (bez chowania tekstu) */
+.panel-tresc a:hover, .gora-prawa a:hover {
+  color: var(--akcent-ciemny);
+  background: color-mix(in srgb, var(--akcent) 10%, transparent);
+  border-radius: 4px;
+}
+/* chip z nazwa uzytkownika: pelna nazwa zawsze widoczna (bez ucinania) */
+.gora-prawa .uzytkownik-chip { white-space: normal; max-width: 20rem; text-overflow: clip; }
+
+/* ====== Poprawki v5: zadnych podkreslen pod zadnym linkiem w calym panelu (tez przyciski-linki) ====== */
+body:has(.aplikacja) a { text-decoration: none; }
+.przycisk-maly, .przycisk-kalendarz, .przycisk-umowa { text-decoration: none; }
+body:has(.aplikacja) a:hover { text-decoration: none; }
+
+/* ====== Kalendarz - widok dnia v2: kolumny korepetytorow obok siebie, w kazdej wszystko PIONOWO (zakres + lekcje) ====== */
+.kalendarz-dzien-kolumny { display: flex; gap: 0.5rem; align-items: stretch; overflow-x: auto; }
+.kalendarz-dzien-kolumny .dzien-wiersz-nauczyciela {
+  flex: 1 1 0; min-width: 13rem; display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid #eef2f7; border-radius: 8px; padding: 0.4rem; background: #fff;
+}
+.kalendarz-dzien-kolumny .dzien-nauczyciel-naglowek {
+  position: static; border: none; border-bottom: 1px solid #eef2f7; border-radius: 6px 6px 0 0;
+  margin: -0.4rem -0.4rem 0.3rem; padding: 0.45rem 0.55rem;
+}
+.kalendarz-dzien-kolumny .dzien-komorka {
+  display: block; text-align: left; min-height: 0; border: none; border-radius: 4px; padding: 0.2rem 0.3rem;
+}
+.kalendarz-dzien-kolumny .chip-dzien { display: block; white-space: normal; }
