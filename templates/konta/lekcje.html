@@ -243,9 +243,9 @@
     </div>
   </section>
 </div>
-
+{{ nauczyciele_map|json_script:"nauczyciele-json" }}
 <script>
-  var NAUCZYCIEL_ID = {{ nauczyciele_json|safe }};
+  var NAUCZYCIEL_ID = JSON.parse(document.getElementById('nauczyciele-json').textContent);
   document.querySelectorAll('.umow-toggle').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var f = document.getElementById(btn.dataset.target);

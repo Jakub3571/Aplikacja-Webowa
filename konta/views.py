@@ -2872,10 +2872,10 @@ def lekcje(request):
         f'{n.imie} {n.nazwisko}'.strip()
         for n in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie')
     ]
-    nauczyciele_json = json.dumps({
+    nauczyciele_map = {
         f'{n.imie} {n.nazwisko}'.strip(): n.id
         for n in Nauczyciel.objects.filter(aktywny=True)
-    })
+    }
     return render(request, 'konta/lekcje.html', {
         'uczniowie': uczniowie_lista,
         'fraza': (request.GET.get('szukaj') or '').strip(),
@@ -2895,7 +2895,7 @@ def lekcje(request):
             (poprzedni_rok, poprzedni_miesiac) in (poprz_m, biezacy, nast_m)),
         'strzalka_nast_aktywna': (nastepny_rok, nastepny_miesiac) in (poprz_m, biezacy, nast_m),
         'korepetytorzy_aktywni': korepetytorzy_aktywni,
-        'nauczyciele_json': nauczyciele_json,
+        'nauczyciele_map': nauczyciele_map,
         'moze_akcje': not jest_nauczycielem,
     })
 

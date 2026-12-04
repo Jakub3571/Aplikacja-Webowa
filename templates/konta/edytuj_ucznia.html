@@ -163,7 +163,11 @@
     if (!selData || !selGodzina || !selKorepetytor) return;
     var UCZEN_ID = '{{ uczen.id }}';
     var mapaId = {};
-
+      function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+              return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
+          });
+      }
     function odswiezKorepetytorow() {
       if (!selPrzedmiot || !selPoziom) return;
       var przedmiot = selPrzedmiot.value;
@@ -175,6 +179,11 @@
         .then(function (wynik) {
           mapaId = {};
           var opcje = '<option value="">— wybierz korepetytora —</option>';
+                            function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+              return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
+          });
+      }
           (wynik.korepetytorzy || []).forEach(function (k) {
             mapaId[k.nazwa] = k.id;
             opcje += '<option value="' + k.nazwa + '">' + k.nazwa + '</option>';
@@ -200,6 +209,11 @@
         .then(function (wynik) {
           var biezaca = selGodzina.value;
           var opcje = '<option value="">— wybierz godzinę —</option>';
+                function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+              return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
+          });
+      }
           (wynik.godziny || []).forEach(function (g) {
             opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
           });
@@ -248,6 +262,11 @@
         .then(function (wynik) {
           var biezaca = selGodzina.value;
           var opcje = '<option value="">— wybierz godzinę —</option>';
+                function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+              return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
+          });
+      }
           (wynik.godziny || []).forEach(function (g) {
             opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
           });
