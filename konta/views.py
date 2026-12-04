@@ -467,18 +467,18 @@ def _etap_ucznia(uczen):
     'do_potwierdzenia' — najnowsza lekcja po swoim terminie, korepetytor jeszcze
     nie wypełnił formularza po lekcji;
     'odbyla' / 'nie_odbyla' — wg odpowiedzi korepetytora na pyt. 1."""
-    ostatnia = Lekcja.objects.filter(uczen=uczen).order_by('-data').first()
+    teraz = timezone.now()
+    # etap z OSTATNIEJ PRZESZŁEJ lekcji — przyszła „kolejna" nie cofa ucznia do „Nowi"
+    # lekcja liczy się jako zakończona dopiero 60 min po starcie (trwająca jeszcze lekcja nie wchodzi)
+    ostatnia = Lekcja.objects.filter(uczen=uczen, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
     if ostatnia is None:
         return 'nowy'
     if ostatnia.odwolana:
         # odwołana lekcja: uczeń wraca do „Nowi”, gdy jest już umówiona kolejna (przyszła),
         # w przeciwnym razie ląduje w „Nie odbyła się” — setter widzi, że trzeba umówić ponownie
-        if Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=timezone.now()).exists():
+        if Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=teraz).exists():
             return 'nowy'
         return 'nie_odbyla'
-    if ostatnia.data >= timezone.now():
-        # najnowsza lekcja jeszcze się nie odbyła — uczeń nadal „nowy”
-        return 'nowy'
     ocena = OcenaLekcji.objects.filter(lekcja=ostatnia).first()
     if ocena is None or ocena.odbyla_sie is None:
         return 'do_potwierdzenia'
@@ -696,7 +696,7 @@ def pulpit(request):
         )
         # lekcje bez feedbacku (termin minął, brak oceny albo brak odpowiedzi „odbyła się”)
         lekcje_bez_feedbacku = list(
-            data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)
+            Lekcja.objects.filter(odwolana=False, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI))
             .filter(Q(ocena__isnull=True) | Q(ocena__odbyla_sie__isnull=True))
             .select_related('uczen')
             .order_by('-data')[:50]
@@ -1256,7 +1256,7 @@ def edytuj_ucznia(request, uczen_id):
                 lekcja = None
                 if nauczyciel:
                     data_aware = timezone.make_aware(start_lekcji)
-                    _, juz_byla = Lekcja.objects.get_or_create(uczen=uczen, data=data_aware, przedmiot_karta=karta, defaults={'stawka': nauczyciel.stawka_dla(karta.przedmiot, karta.poziom) if nauczyciel else None})
+                    lekcja, _ = Lekcja.objects.get_or_create(uczen=uczen, data=data_aware, przedmiot_karta=karta, defaults={'stawka': nauczyciel.stawka_dla(karta.przedmiot, karta.poziom) if nauczyciel else None})
                     Dostepnosc.objects.get_or_create(
                         nauczyciel=nauczyciel,
                         data_od=data_lekcji,
@@ -2484,9 +2484,12 @@ def kalendarz_dane(request, nauczyciel_id):
                 return JsonResponse({'blad': f'Ten termin jest już zajęty ({nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}) — wybierz inny termin.'}, status=400)
             return _prosi_o_koordynatora(
                 request, nauczyciel, stara.date(),
-                f'przesunąć zajęcia ... (reszta bez zmian)
-        if nowa_godzina.strftime('%H:%M') not in wolne_godziny_nauczyciela(nauczyciel, nowy_dzien, pomijaj_uczen_id=lekcja.uczen_id):
-            return JsonResponse({'blad': f'Korepetytor nie ma wolnej godziny {nowy_dzien:%d.%m} o {nowa_godzina:%H:%M}.'}, status=400)
+                f'przesunąć zajęcia {stara:%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen}) na {nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}',
+                dane={'akcja': 'przesun_lekcje', 'nauczyciel_id': nauczyciel.id,
+                      'dzien': stara.date().isoformat(),
+                      'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen),
+                       'nowy_dzien': nowy_dzien.isoformat(), 'nowa_godzina': f'{nowa_godzina:%H:%M}'},
+            )
         if nowa_godzina.strftime('%H:%M') not in wolne_godziny_nauczyciela(nauczyciel, nowy_dzien, pomijaj_uczen_id=lekcja.uczen_id):
             return JsonResponse({'blad': f'Korepetytor nie ma wolnej godziny {nowy_dzien:%d.%m} o {nowa_godzina:%H:%M}.'}, status=400)
         lekcja.data = timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina))
@@ -2607,14 +2610,14 @@ def lekcje(request):
             return redirect('lekcje')
         etykieta = f'{godzina.hour:02d}:{godzina.minute:02d}'
         start_dt = datetime.combine(dzien, godzina)
-        if etykieta not in wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=uczen.id, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None}):
+        if etykieta not in wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=uczen.id, przerwa=True):
             if kolizja_lekcji_nauczyciela(nauczyciel, dzien, start_dt, pomijaj_uczen_id=uczen.id):
                 messages.error(request, f'Godzina {etykieta} jest już zajęta inną lekcją.')
             else:
                 messages.error(request, f'Godzina {etykieta} jest poza Twoimi godzinami pracy — zaznacz ją w „Mój tydzień”.')
             return redirect('lekcje')
         data_lekcji = timezone.make_aware(start_dt)
-        Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True)
+        _, juz_byla = Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': wybrany_nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom)})
         Dostepnosc.objects.get_or_create(
             nauczyciel=nauczyciel, data_od=dzien, data_do=dzien,
             godzina_od=godzina,
@@ -2706,7 +2709,7 @@ def lekcje(request):
                 messages.error(request, 'Wybierz datę i godzinę.')
                 return redirect('lekcje')
             korepetytor_txt = (request.POST.get('korepetytor') or uczen.korepetytor or '').strip()
-            wybrany_nauczyciel = nauczyciel_z_korepetytora(korepetytor_txt, defaults={'stawka': wybrany_nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom)})
+            wybrany_nauczyciel = nauczyciel_z_korepetytora(korepetytor_txt)
             if not wybrany_nauczyciel:
                 messages.error(request, 'Wybierz korepetytora z listy.')
                 return redirect('lekcje')
@@ -2746,7 +2749,7 @@ def lekcje(request):
                     f'{stary_termin:%d.%m.%Y %H:%M} → {dzien:%d.%m.%Y} {etykieta}.', uczen,
                 )
             else:
-                Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True)
+                Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
             Dostepnosc.objects.get_or_create(
                 nauczyciel=wybrany_nauczyciel, data_od=dzien, data_do=dzien,
                 godzina_od=godzina,
@@ -2755,7 +2758,7 @@ def lekcje(request):
             _uniewaznij_dostepnosc()
             if akcja == 'umow_kolejna':
                     # lekcja liczy się jako zakończona dopiero 60 min po starcie (trwająca jeszcze lekcja nie wchodzi)
-                ostatnia = Lekcja.objects.filter(uczen=uczen, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
+                ostatnia = Lekcja.objects.filter(uczen=uczen, odwolana=False, data__lt=timezone.now() - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
                 if ostatnia:
                     ocena = OcenaLekcji.objects.filter(lekcja=ostatnia).first()
                     if ocena and not ocena.kolejna_umowiona:
@@ -2836,7 +2839,7 @@ def lekcje(request):
             wiersz = {'uczen': u, 'lekcja': None, 'lekcja_data': ref, 'ocena': None, 'czerwony': False, 'odwolana': False}
         else:
             # najnowsza lekcja ogółem (ta sama, z której liczy _etap_ucznia)
-            data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)
+            lekcja = Lekcja.objects.filter(uczen=u, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
             ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first() if lekcja else None
             ref = timezone.localtime(lekcja.data) if lekcja else None
             czerwony = bool(
@@ -2965,7 +2968,7 @@ def _lekcje_cykliczne_dane(uczen):
 
 def _ustawienia_prowizji():
     """Ustawienia prowizji (singleton) — domyślnie 50 zł / 10 zł."""
-    stare = (ust.prowizja_pierwsza_lekcja, ust.prowizja_fanpage) # PRZED formularzem — is_valid() podmienia instance
+    ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})— is_valid() podmienia instance
     return ust
 
 
@@ -3030,12 +3033,13 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
                     kwota += l.stawka if l.stawka is not None else nauczyciel.stawka_dla(u.przedmiot, u.poziom)
             for karta in u.przedmioty_ucznia.all():
                 if (karta.korepetytor or '').strip().lower() == nazwa_low:
-                    odbyte = _odbyte_z_feedbackiem(Lekcja.objects.filter(
+                    odbyte_qs = _odbyte_z_feedbackiem(Lekcja.objects.filter(
                         uczen=u, przedmiot_karta=karta,
                         data__year=rok, data__month=miesiac,
-                    )).count()
-                    liczba_odbytych += odbyte
-                    kwota += nauczyciel.stawka_dla(karta.przedmiot, karta.poziom) * odbyte
+                    ))
+                    liczba_odbytych += odbyte_qs.count()
+                    for l in odbyte_qs:
+                        kwota += l.stawka if l.stawka is not None else nauczyciel.stawka_dla(karta.przedmiot, karta.poziom)
         rozliczenia.append({
             'nauczyciel': nauczyciel,
             'liczba_uczniow': len(jego_uczniowie),
@@ -3081,8 +3085,8 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
             'nowi_fanpage': nowi_fanpage,
             'prowizja': prowizja,
             'prowizja_txt': (
-                f'{nowi_lekcja}×{stawki.prowizja_pierwsza_lekcja} zł'
-                + (f' + {nowi_fanpage}×{stawki.prowizja_fanpage} zł fanpage' if nowi_fanpage else '')
+                f'{nowi_lekcja}×{zl(stawki.prowizja_pierwsza_lekcja)} zł'
+                + (f' + {nowi_fanpage}×{zl(stawki.prowizja_fanpage)} zł fanpage' if nowi_fanpage else '')
             ),
         })
     rozliczenia_pracownikow.sort(key=lambda p: p['pracownik'].username)
@@ -5151,6 +5155,7 @@ def ustawienia(request):
     if not czy_szef(request.user):
         raise PermissionDenied
     ust, _ = UstawieniaProwizji.objects.get_or_create(defaults={})
+    stare = (ust.prowizja_pierwsza_lekcja, ust.prowizja_fanpage) # PRZED formularzem — is_valid() podmienia instance
     if request.method == 'POST' and 'zapisz_prowizje' in request.POST:
         form = FormularzUstawienProwizji(request.POST, instance=ust)
         if form.is_valid():

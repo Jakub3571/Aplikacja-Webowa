@@ -151,7 +151,16 @@ class UstawieniaTests(TestCase):
         ust = UstawieniaProwizji.objects.get()
         self.assertEqual(ust.prowizja_pierwsza_lekcja, Decimal('60'))
         self.assertEqual(ust.prowizja_fanpage, Decimal('15'))
-        self.assertTrue(HistoriaZmian.objects.filter(akcja='zmiana_ustawien').exists())
+        hist = HistoriaZmian.objects.filter(akcja='zmiana_ustawien')
+        self.assertEqual(hist.count(), 1)
+        self.assertIn('50,00 zł → 60,00 zł', hist.first().opis)
+
+    def test_zapis_bez_zmiany_nie_loguje_historii(self):
+        self.client.force_login(self.admin)
+        self.client.post('/ustawienia/', {'zapisz_prowizje': '1', 'prowizja_pierwsza_lekcja': '60', 'prowizja_fanpage': '15'})
+        self.assertEqual(HistoriaZmian.objects.filter(akcja='zmiana_ustawien').count(), 1)
+        self.client.post('/ustawienia/', {'zapisz_prowizje': '1', 'prowizja_pierwsza_lekcja': '60', 'prowizja_fanpage': '15'})
+        self.assertEqual(HistoriaZmian.objects.filter(akcja='zmiana_ustawien').count(), 1)
 
 
 class FanpageTests(TestCase):

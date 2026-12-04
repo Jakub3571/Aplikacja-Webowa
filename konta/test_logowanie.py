@@ -1829,13 +1829,15 @@ class KalendarzKorepetytoraTests(TestCaseZamrozonaData):
         self.assertEqual(self.nauczyciel.przerwa, 5)
 
     def test_przerwa_0_abc_120_z_kalendarza_dostaja_400_i_nie_zapisuja(self):
+        # błędna wartość przerwy = błąd, a nie cicha zamiana na 5 min
         self.client.force_login(self.user)
-        r = self.client.post(f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/', {
-            'dzien': self.dzien.isoformat(), 'akcja': 'zapisz_przerwe', 'przerwa': '0',
-        })
-        self.assertEqual(r.status_code, 200)
-        wpis = self.PrzerwaDnia.objects.get(nauczyciel=self.nauczyciel, data=self.dzien)
-        self.assertEqual(wpis.minuty, 5)
+        for zla in ('0', '-5', 'abc', '120'):
+            r = self.client.post(f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/', {
+                'dzien': self.dzien.isoformat(), 'akcja': 'zapisz_przerwe', 'przerwa': zla,
+            })
+            self.assertEqual(r.status_code, 400, zla)
+            self.assertIn('blad', r.json())
+        self.assertFalse(self.PrzerwaDnia.objects.filter(nauczyciel=self.nauczyciel, data=self.dzien).exists())
 
     def test_krzywy_slot_lekcji_nie_rozbija_zakresu(self):
         self._sloty('11:00', '13:00')
@@ -2706,6 +2708,34 @@ class ZgloszenieKoordynatorTests(TestCase):
         self.lekcja.refresh_from_db()
         self.assertFalse(self.lekcja.odwolana)
         self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor, kategoria='zajęcia').count(), 1)
+
+    def test_korepetytor_przesun_na_zajety_termin_dostaje_400_bez_zgloszenia(self):
+        uczen2 = Uczen.objects.create(
+            pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 15, 14)),
+            przedmiot='fizyka', poziom='podstawa', szkola='SP 1',
+            imie_ucznia='Ola', nazwisko_rodzica='Lis', rodzic='Ewa Lis',
+            telefon_glowny='601', email_glowny='o@f.pl', telefon_dodatkowy='',
+            korepetytor='Anna Kowalska', kto_umowil='szef', umowil=self.szef,
+        )
+        Lekcja.objects.create(uczen=uczen2, data=timezone.make_aware(datetime(2026, 10, 15, 14)))
+        self.client.force_login(self.tutor)
+        r = self.client.post(self.adres, {
+            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+            'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00',
+        })
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('zajęty', r.json()['blad'])
+        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 0)
+
+    def test_poprawione_zgloszenie_przesuniecia_przechodzi_mimo_pierwszego(self):
+        self.client.force_login(self.tutor)
+        self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00'})
+        r2 = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '15:00'})
+        self.assertEqual(r2.status_code, 403)
+        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 2)
+        r3 = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': '2026-10-15', 'nowa_godzina': '15:00'})
+        self.assertIn('już wysłane', r3.json()['blad'])
+        self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 2)
 
     def test_korepetytor_przesun_lekcje_dostaje_403_i_lekcja_zostaje(self):
         self.client.force_login(self.tutor)
