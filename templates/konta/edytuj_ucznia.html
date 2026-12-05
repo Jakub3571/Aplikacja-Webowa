@@ -163,11 +163,13 @@
     if (!selData || !selGodzina || !selKorepetytor) return;
     var UCZEN_ID = '{{ uczen.id }}';
     var mapaId = {};
-      function esc(s) {
-          return String(s).replace(/[&<>"']/g, function (c) {
-              return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
-          });
-      }
+
+    function esc(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' }[c];
+        });
+    }
+
     function odswiezKorepetytorow() {
       if (!selPrzedmiot || !selPoziom) return;
       var przedmiot = selPrzedmiot.value;
@@ -186,7 +188,7 @@
       }
           (wynik.korepetytorzy || []).forEach(function (k) {
             mapaId[k.nazwa] = k.id;
-            opcje += '<option value="' + k.nazwa + '">' + k.nazwa + '</option>';
+            opcje += '<option value="' + esc(k.nazwa) + '">' + esc(k.nazwa) + '</option>';
           });
           selKorepetytor.innerHTML = opcje;
           if (biezacy && mapaId[biezacy] !== undefined) selKorepetytor.value = biezacy;
@@ -215,7 +217,7 @@
           });
       }
           (wynik.godziny || []).forEach(function (g) {
-            opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
+            opcje += '<option value="' + esc(g.godzina) + '">' + esc(g.godzina) + '</option>';
           });
           if (!(wynik.godziny || []).length) {
             opcje = '<option value="">— brak wolnych godzin tego dnia —</option>';
@@ -268,7 +270,7 @@
           });
       }
           (wynik.godziny || []).forEach(function (g) {
-            opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
+            opcje += '<option value="' + esc(g.godzina) + '">' + esc(g.godzina) + '</option>';
           });
           if (!(wynik.godziny || []).length) {
             opcje = '<option value="">— brak wolnych godzin tego dnia —</option>';
