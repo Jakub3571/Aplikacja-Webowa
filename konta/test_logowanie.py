@@ -356,8 +356,10 @@ class NauczycieleTests(TestCase):
         adres = f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/'
         r = self.client.post(adres, {'dzien': '2026-10-05', 'akcja': 'przelacz_godzine', 'godzina': '16:00'})
         self.assertEqual(r.status_code, 200)
-        # NOWE: godzina od razu jako cykl co tydzień aż do końca wakacji (31.08.2027) — 48 terminów
-        self.assertEqual(Dostepnosc.objects.count(), 48)
+        # NOWE: godzina od razu jako cykl co tydzień aż do końca wakacji (31.08.2027) — 46 terminów (2 święta na poniedziałek)
+        self.assertEqual(Dostepnosc.objects.count(), 46)
+        self.assertFalse(Dostepnosc.objects.filter(data_od=date(2027, 3, 29)).exists())   # Poniedziałek Wielkanocny
+        self.assertFalse(Dostepnosc.objects.filter(data_od=date(2027, 5, 3)).exists())    # 3 maja
         slot = Dostepnosc.objects.filter(data_od=date(2026, 10, 5)).first()
         self.assertEqual(slot.godzina_od.strftime('%H:%M'), '16:00')
         self.assertEqual(slot.godzina_do.strftime('%H:%M'), '16:30')
@@ -366,7 +368,7 @@ class NauczycieleTests(TestCase):
         self.assertTrue(Dostepnosc.objects.filter(data_od=date(2026, 10, 12), godzina_od='16:00').exists())
         # drugi klik w tym dniu: usuwa TYLKO 05.10 — cykl w kolejnych tygodniach zostaje
         r = self.client.post(adres, {'dzien': '2026-10-05', 'akcja': 'przelacz_godzine', 'godzina': '16:00'})
-        self.assertEqual(Dostepnosc.objects.count(), 47)
+        self.assertEqual(Dostepnosc.objects.count(), 45)
         self.assertFalse(Dostepnosc.objects.filter(data_od=date(2026, 10, 5)).exists())
         self.assertTrue(Dostepnosc.objects.filter(data_od=date(2026, 10, 12), godzina_od='16:00').exists())
 

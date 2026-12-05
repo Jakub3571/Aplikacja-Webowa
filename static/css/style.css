@@ -945,7 +945,10 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
     width: min(78vw, 17rem); box-shadow: 3px 0 14px rgba(0, 0, 0, 0.3);
   }
   .bok-lewy.otwarty { transform: translateX(0); }
+  .cialo-aplikacji { display: block; }
   .panel-tresc { margin-left: 0 !important; width: 100% !important; }
+  .karta { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #przycisk-zazalenia { z-index: 500; }
   .gora-prawa { position: static; justify-content: flex-end; padding: 0.4rem 0.6rem 0; }
   .tabela-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .tabela { min-width: 34rem; }

@@ -316,6 +316,22 @@ def _rytm_zakresu(s, e, krok):
     return sloty
 
 
+def _zsynchronizuj_pierwsza_lekcje(uczen):
+    """„1. lekcja” ma wskazywać faktyczną najwcześniejszą aktywną lekcję — gdy wskazuje
+    na termin, którego już nie ma (przesunięcie / usunięcie), poprawiamy na bieżąco."""
+    aktywne = list(Lekcja.objects.filter(uczen=uczen, odwolana=False).order_by('data'))
+    if not aktywne:
+        return
+    pl = uczen.pierwsza_lekcja
+    if pl is None or not any(
+        timezone.localtime(l.data).replace(second=0, microsecond=0)
+        == timezone.localtime(pl).replace(second=0, microsecond=0)
+        for l in aktywne
+    ):
+        uczen.pierwsza_lekcja = aktywne[0].data
+        uczen.save(update_fields=['pierwsza_lekcja'])
+
+
 def nauczyciel_wolny_o(nauczyciel, dzien, start_lekcji):
     """Czy nauczyciel może przyjąć lekcję 60 min od start_lekcji — dokładnie te same
     godziny, które zwraca wolne_godziny_nauczyciela (ta sama siatka, kolizje i przerwy).
@@ -1137,21 +1153,40 @@ def uczniowie(request):
         # link Meet nauczyciela zapisujemy przy uczniu (jeśli uczen nie ma własnego)
         if not uczen.link_meet and nauczyciel and nauczyciel.link_meet:
             uczen.link_meet = nauczyciel.link_meet
+        blad_wyscigu = False
         with transaction.atomic():  # uczeń + lekcja + blokada godziny w jednej transakcji
-            uczen.save()
-            # 1. lekcja dostaje rekord i blokade u korepetytora — inaczej kolejny uczeń
-            # moglby zostac umowiony na ta sama godzine (karta ucznia sama w sobie nie blokuje terminu)
-            Lekcja.objects.get_or_create(uczen=uczen, data=uczen.pierwsza_lekcja, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
+            uczen.save()  # zapis NAJPIERW — transakcja łapie blokadę bazy przed ponownym sprawdzeniem slotu
             if nauczyciel:
-                start_czas = timezone.localtime(uczen.pierwsza_lekcja).time()
-                Dostepnosc.objects.get_or_create(
-                    nauczyciel=nauczyciel,
-                    data_od=start_dt.date(),
-                    data_do=start_dt.date(),
-                    godzina_od=start_czas,
-                    godzina_do=(datetime.combine(date(2000, 1, 1), start_czas) + timedelta(minutes=GODZINA_LEKCJI)).time(),
-                )
-            _uniewaznij_dostepnosc()
+                # blokada wyścigu dwóch setterów: blokujemy sloty dnia K i ponownie sprawdzamy wolność
+                Dostepnosc.objects.select_for_update().filter(nauczyciel=nauczyciel, data_od=start_dt.date()).exists()
+                if not nauczyciel_wolny_o(nauczyciel, start_dt.date(), start_dt):
+                    blad_wyscigu = True
+                    transaction.set_rollback(True)  # cofamy zapis ucznia z tej transakcji
+            if not blad_wyscigu:
+                # 1. lekcja dostaje rekord i blokade u korepetytora — inaczej kolejny uczeń
+                # moglby zostac umowiony na ta sama godzine (karta ucznia sama w sobie nie blokuje terminu)
+                Lekcja.objects.get_or_create(uczen=uczen, data=uczen.pierwsza_lekcja, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
+                if nauczyciel:
+                    start_czas = timezone.localtime(uczen.pierwsza_lekcja).time()
+                    Dostepnosc.objects.get_or_create(
+                        nauczyciel=nauczyciel,
+                        data_od=start_dt.date(),
+                        data_do=start_dt.date(),
+                        godzina_od=start_czas,
+                        godzina_do=(datetime.combine(date(2000, 1, 1), start_czas) + timedelta(minutes=GODZINA_LEKCJI)).time(),
+                    )
+                _uniewaznij_dostepnosc()
+        if blad_wyscigu:
+            messages.error(
+                request,
+                f'{uczen.korepetytor} nie może przyjąć lekcji {start_dt:%d.%m.%Y} o {start_dt:%H:%M} '
+                '— ten termin został właśnie zajęty przez inną osobę. Wybierz inną godzinę.',
+            )
+            return render(request, 'konta/uczniowie.html', {
+                'form': form,
+                'uczniowie': uczniowie_lista,
+                'dost': dost,
+            })
         messages.success(request, 'Uczeń został dodany do systemu.')
         zaloguj_zmiane(
             request.user, 'dodano_ucznia',
@@ -1346,7 +1381,7 @@ def edytuj_ucznia(request, uczen_id):
                 if inny_tel:
                     messages.warning(
                         request,
-                        f'Uwaga: telefon {tel} jest juz w bazie - uczen '
+                        f'Uwaga: telefon {tel} jest już w bazie — uczeń '
                         f'{inny_tel.imie_ucznia} {inny_tel.nazwisko_rodzica}. '
                         'Sprawdz, czy to nie ten sam uczen (duplikat).',
                     )
@@ -1357,9 +1392,9 @@ def edytuj_ucznia(request, uczen_id):
                 if inny_mail:
                     messages.warning(
                         request,
-                        f'Uwaga: e-mail {mail} jest juz w bazie - uczen '
+                        f'Uwaga: e-mail {mail} jest już w bazie — uczeń '
                         f'{inny_mail.imie_ucznia} {inny_mail.nazwisko_rodzica}. '
-                        'Sprawdz, czy to nie ten sam uczen (duplikat).',
+                        'Sprawdź, czy to nie ten sam uczeń (duplikat).',
                     )
             # zmiana terminu 1. lekcji: przesuwamy GŁÓWNĄ lekcję ucznia (przedmiot główny)
                         # zmiana korepetytora: nowy K musi mieć wolne wszystkie terminy lekcji ucznia
@@ -1381,7 +1416,9 @@ def edytuj_ucznia(request, uczen_id):
                         )
                         zapisany.korepetytor = stary_korepetytor
                         zapisany.save(update_fields=['korepetytor'])
+                        blad_terminu = True
             # i blokadę godziny u korepetytora — nowy termin musi być wolny
+            blad_terminu = False
             nowy_termin = zapisany.pierwsza_lekcja
             if nowy_termin and stary_termin and nowy_termin != stary_termin:
                 nauczyciel = nauczyciel_z_korepetytora(zapisany.korepetytor)
@@ -1413,6 +1450,7 @@ def edytuj_ucznia(request, uczen_id):
                     )
                     zapisany.pierwsza_lekcja = stary_termin
                     zapisany.save(update_fields=['pierwsza_lekcja'])
+                    blad_terminu = True
                 else:
                     lekcja = (
                         Lekcja.objects.filter(uczen=uczen, przedmiot_karta__isnull=True)
@@ -1473,7 +1511,10 @@ def edytuj_ucznia(request, uczen_id):
                     )
                 if zapisany.pierwsza_lekcja:
                     wyslij_discord_pierwsza_lekcja(request, zapisany)
-            messages.success(request, f'Dane ucznia {uczen.imie_ucznia} {uczen.nazwisko_rodzica} zostały zaktualizowane.')
+            if blad_terminu:
+                messages.warning(request, f'Dane ucznia {uczen.imie_ucznia} {uczen.nazwisko_rodzica} zostały zapisane, ALE lekcja/korepetytor NIE zostały zmienione — szczegóły w komunikacie wyżej.')
+            else:
+                messages.success(request, f'Dane ucznia {uczen.imie_ucznia} {uczen.nazwisko_rodzica} zostały zaktualizowane.')
             return redirect('lekcje')
     else:
         # czas LOKALNY (timezone.localtime) — UTC przesuwało godzinę o -1 przy każdym zapisie
@@ -2089,6 +2130,30 @@ def reset_hasla_wygasl(request):
     """Strona „czas minął” — link do ustawienia hasła był ważny 3 dni i wygasł."""
     return render(request, 'konta/reset_wygasl.html')
 
+def _wielkanoc(rok):
+    """Niedziela Wielkanocna (algorytm Meeusa)."""
+    a = rok % 19
+    b, c = divmod(rok, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    miesiac = (h + l - 7 * m + 114) // 31
+    dzien = ((h + l - 7 * m + 114) % 31) + 1
+    return date(rok, miesiac, dzien)
+
+
+def _czy_swieto(d):
+    """Czy dzień to święto (cykliczne zakresy takich dni nie obejmują)."""
+    if (d.month, d.day) in {(1, 1), (1, 6), (5, 1), (5, 3), (8, 15), (11, 1), (11, 11), (12, 25), (12, 26)}:
+        return True
+    w = _wielkanoc(d.year)
+    return d == w or d == w + timedelta(days=1)
+
+
 def _koniec_wakacji(dzien):
     """Koniec wakacji 31.08 — bieżący rok, a jeśli już minął, następny."""
     rok = dzien.year if dzien <= date(dzien.year, 8, 31) else dzien.year + 1
@@ -2109,7 +2174,8 @@ def _rozszerz_cyklicznie(nauczyciel, dzien_data, start, koniec, okres=1):
     docelowe = []
     d = dzien_data + krok
     while d <= ostatni:
-        docelowe.append(d)
+        if not _czy_swieto(d):  # cykliczne zakresy nie obejmują świąt (np. 1 stycznia)
+            docelowe.append(d)
         d += krok
     if not docelowe:
         return 0
@@ -2129,7 +2195,7 @@ def _rozszerz_cyklicznie(nauczyciel, dzien_data, start, koniec, okres=1):
         Dostepnosc.objects.bulk_create(nowe, ignore_conflicts=True)
     return len(nowe)
 
-def _prosi_o_koordynatora(request, nauczyciel, dzien_data, akcja_txt, lekcje_txt='', dane=None):
+def _prosi_o_koordynatora(request, nauczyciel, dzien_data, akcja_txt, lekcje_txt='', dane=None, blad_txt=None):
     """Korepetytor (nie-szef) próbował ruszyć zajęcia — blokuje akcję (403)
     i zapisuje zgłoszenie dla koordynatora/szefa w zakładce Zgłoszenia.
     dane: opcjonalny słownik strukturalny akcji (podaje go kalendarz_dane),
@@ -2167,8 +2233,7 @@ def _prosi_o_koordynatora(request, nauczyciel, dzien_data, akcja_txt, lekcje_txt
         dane=dane or {},
     )
     return JsonResponse({
-        'blad': ('Nie możesz tego zrobić samodzielnie — w tym terminie są zajęcia. '
-                 'Zgłoszenie wysłane: skontaktuj się z koordynatorem w sprawie zmiany.'),
+        'blad': (blad_txt or 'Nie możesz tego zrobić samodzielnie — zgłoszenie wysłane do koordynatora.'),
     }, status=403)
 
 @login_required
@@ -2225,6 +2290,15 @@ def kalendarz_dane(request, nauczyciel_id):
             return JsonResponse({'blad': 'Nieprawidłowa wartość przerwy — podaj liczbę minut: 5, 10, 15 lub 30.'}, status=400)
         if nowa_przerwa not in (5, 10, 15, 30):
             return JsonResponse({'blad': f'Przerwa może wynosić tylko 5, 10, 15 lub 30 min (wpisano: {nowa_przerwa}).'}, status=400)
+        # ostrzeżenie, gdy przerwa byłaby dłuższa niż odstęp między już umówionymi lekcjami tego dnia
+        godziny_lekcji = sorted(
+            timezone.localtime(l.data).time()
+            for l in Lekcja.objects.filter(data__date=dzien_data, odwolana=False)
+        )
+        for a, b in zip(godziny_lekcji, godziny_lekcji[1:]):
+            odstep = (datetime.combine(date(2000, 1, 1), b) - datetime.combine(date(2000, 1, 1), a)).seconds // 60
+            if nowa_przerwa > odstep:
+                return JsonResponse({'blad': f'Przerwa {nowa_przerwa} min byłaby dłuższa niż odstęp między lekcjami tego dnia ({a:%H:%M} i {b:%H:%M} — tylko {odstep} min). Wybierz krótszą przerwę.'}, status=400)
         PrzerwaDnia.objects.update_or_create(
             nauczyciel=nauczyciel,
             data=dzien_data,
@@ -2509,6 +2583,10 @@ def kalendarz_dane(request, nauczyciel_id):
             # wolny/poza godzinami = zgłoszenie do koordynatora (403)
             if kolizja_lekcji_nauczyciela(nauczyciel, nowy_dzien, datetime.combine(nowy_dzien, nowa_godzina), pomijaj_uczen_id=lekcja.uczen_id):
                 return JsonResponse({'blad': f'Ten termin jest już zajęty ({nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}) — wybierz inny termin.'}, status=400)
+            if f'{nowa_godzina:%H:%M}' not in wolne_godziny_nauczyciela(nauczyciel, nowy_dzien, pomijaj_uczen_id=lekcja.uczen_id):
+                powod = f'nowy termin {nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M} jest poza godzinami pracy korepetytora'
+            else:
+                powod = f'nowy termin {nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M} wymaga zgody koordynatora'
             return _prosi_o_koordynatora(
                 request, nauczyciel, stara.date(),
                 f'przesunąć zajęcia {stara:%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen}) na {nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}',
@@ -2516,16 +2594,14 @@ def kalendarz_dane(request, nauczyciel_id):
                       'dzien': stara.date().isoformat(),
                       'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen),
                        'nowy_dzien': nowy_dzien.isoformat(), 'nowa_godzina': f'{nowa_godzina:%H:%M}'},
+                blad_txt=f'Nie możesz przesunąć zajęć samodzielnie — {powod}. Zgłoszenie wysłane do koordynatora.',
             )
         if nowa_godzina.strftime('%H:%M') not in wolne_godziny_nauczyciela(nauczyciel, nowy_dzien, pomijaj_uczen_id=lekcja.uczen_id):
             return JsonResponse({'blad': f'Korepetytor nie ma wolnej godziny {nowy_dzien:%d.%m} o {nowa_godzina:%H:%M}.'}, status=400)
         lekcja.data = timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina))
         lekcja.save(update_fields=['data'])
         # „1. lekcja" w Płatnościach podąża za przesunięciem, gdy przesuwana była właśnie ona
-        pl = lekcja.uczen.pierwsza_lekcja
-        if pl is not None and timezone.localtime(pl).replace(second=0, microsecond=0) == stara.replace(second=0, microsecond=0):
-            lekcja.uczen.pierwsza_lekcja = lekcja.data
-            lekcja.uczen.save(update_fields=['pierwsza_lekcja'])
+        _zsynchronizuj_pierwsza_lekcje(lekcja.uczen)
         zaloguj_zmiane(
             request.user, 'przesunieto_lekcje',
             f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica} — lekcja przesunięta: '
@@ -2647,6 +2723,12 @@ def lekcje(request):
                 messages.error(request, f'Godzina {etykieta} jest poza Twoimi godzinami pracy — zaznacz ją w „Mój tydzień”.')
             return redirect('lekcje')
         data_lekcji = timezone.make_aware(start_dt)
+        with transaction.atomic():
+            # blokada wyścigu przy „＋ Dodaj lekcję”: blokujemy sloty dnia K i sprawdzamy ponownie
+            Dostepnosc.objects.select_for_update().filter(nauczyciel=nauczyciel, data_od=dzien).exists()
+            if etykieta not in wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=uczen.id):
+                messages.error(request, f'Godzina {etykieta} jest już zajęta — termin mógł zostać właśnie zajęty.')
+                return redirect('lekcje')
         _, stworzona = Lekcja.objects.get_or_create(uczen=uczen, data=data_lekcji, przedmiot_karta__isnull=True, defaults={'stawka': nauczyciel.stawka_dla(uczen.przedmiot, uczen.poziom) if nauczyciel else None})
         if stworzona:
             zaloguj_zmiane(
@@ -2773,6 +2855,12 @@ def lekcje(request):
             if etykieta not in wolne_godziny_nauczyciela(wybrany_nauczyciel, dzien, pomijaj_uczen_id=uczen.id):
                 messages.error(request, f'{korepetytor_txt} nie ma wolnej godziny {dzien:%d.%m.%Y} o {etykieta} — wybierz inną.')
                 return redirect('lekcje')
+            with transaction.atomic():
+                # blokada wyścigu: blokujemy sloty dnia K i sprawdzamy wolność ponownie w transakcji
+                Dostepnosc.objects.select_for_update().filter(nauczyciel=wybrany_nauczyciel, data_od=dzien).exists()
+                if etykieta not in wolne_godziny_nauczyciela(wybrany_nauczyciel, dzien, pomijaj_uczen_id=uczen.id):
+                    messages.error(request, f'{korepetytor_txt} nie ma wolnej godziny {dzien:%d.%m.%Y} o {etykieta} — termin mógł zostać właśnie zajęty. Wybierz inną godzinę.')
+                    return redirect('lekcje')
             nazwa_wybranego = f'{wybrany_nauczyciel.imie} {wybrany_nauczyciel.nazwisko}'.strip()
             if nazwa_wybranego.lower() != (uczen.korepetytor or '').strip().lower():
                 uczen.korepetytor = nazwa_wybranego
@@ -2782,16 +2870,11 @@ def lekcje(request):
                 # „Umów ponownie” PRZESUWA tę samą lekcję (bez zostawiania odwołanej kopii
                 # i bez dokładania kolejnej — także przy drugim kliknięciu)
                 stary_termin = timezone.localtime(lekcja_stara.data)
-                byla_pierwsza = (uczen.pierwsza_lekcja is not None
-                                 and timezone.localtime(uczen.pierwsza_lekcja).replace(second=0, microsecond=0)
-                                 == stary_termin.replace(second=0, microsecond=0))
                 lekcja_stara.data = data_lekcji
                 lekcja_stara.odwolana = False
                 lekcja_stara.save(update_fields=['data', 'odwolana'])
                 OcenaLekcji.objects.filter(lekcja=lekcja_stara).delete()
-                if byla_pierwsza:
-                    uczen.pierwsza_lekcja = data_lekcji
-                    uczen.save(update_fields=['pierwsza_lekcja'])
+                _zsynchronizuj_pierwsza_lekcje(uczen)
                 zaloguj_zmiane(
                     request.user, 'przesunieto_lekcje',
                        f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — lekcja przesunięta (umówiono ponownie): '
@@ -3537,6 +3620,7 @@ def moj_tydzien(request, nauczyciel_id=None):
             lekcje_listy.append({
                 'id': lekcja.id,
                 'uczen': f'{lekcja.uczen.imie_ucznia} {lekcja.uczen.nazwisko_rodzica}',
+                'uczen_obj': lekcja.uczen,
                 'przedmiot': (lekcja.przedmiot_karta.przedmiot if lekcja.przedmiot_karta_id else lekcja.uczen.przedmiot),
                 'godzina': timezone.localtime(lekcja.data).strftime('%H:%M'),
                 'koniec': (timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)).strftime('%H:%M'),
@@ -3589,6 +3673,8 @@ def kalendarz_zbiorczy(request):
         miesiac = int(request.GET.get('miesiac') or dzis.month)
         if not (1 <= miesiac <= 12):
             miesiac = dzis.month
+        if not (1 <= rok <= 9998):  # date() zna tylko lata 1..9999 — bez tego ?rok=99999 daje 500
+            rok = dzis.year
     except ValueError:
         rok, miesiac = dzis.year, dzis.month
     pierwszy = date(rok, miesiac, 1)
@@ -4600,10 +4686,7 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
         lekcja.data = timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina))
         lekcja.save(update_fields=['data'])
         # „1. lekcja" w Płatnościach podąża za przesunięciem, gdy przesuwana była właśnie ona
-        pl = lekcja.uczen.pierwsza_lekcja
-        if pl is not None and timezone.localtime(pl).replace(second=0, microsecond=0) == stara.replace(second=0, microsecond=0):
-            lekcja.uczen.pierwsza_lekcja = lekcja.data
-            lekcja.uczen.save(update_fields=['pierwsza_lekcja'])
+        _zsynchronizuj_pierwsza_lekcje(lekcja.uczen)
         if kto is not None:
             zaloguj_zmiane(
                 kto, 'przesunieto_lekcje',
