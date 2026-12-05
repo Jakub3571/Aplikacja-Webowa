@@ -171,3 +171,29 @@ class FormularzStripTagsTests(AudytXssTests):
         z = Zgloszenie.objects.filter(autor=self.szef).order_by('-id').first()
         self.assertIsNotNone(z)
         self.assertNotIn('<', z.tresc)
+
+class WyczyscHtmlCommandTests(TestCase):
+    def test_komenda_usuwa_tagi_html_ze_starych_wierszy(self):
+        from django.core.management import call_command
+        szef = Pracownik.objects.create_superuser('szef2', 's2@f.pl', 'Sup3rHaslo!')
+        u = Uczen.objects.create(
+            pierwsza_lekcja=timezone.make_aware(datetime(2026, 12, 7, 16)),
+            przedmiot='matematyka', poziom='podstawa', szkola='<b>SP 1</b>',
+            imie_ucznia='<script>alert(1)</script>Kasia', nazwisko_rodzica='Nowak',
+            rodzic='Rodzic <i>X</i>', telefon_glowny='600111222', email_glowny='e@f.pl',
+            telefon_dodatkowy='<b>Xss</b>', email_dodatkowy='', korepetytor='Anna',
+            notatka_od_rodzica='<b>Xss</b><script>alert(1)</script>', kto_umowil='szef',
+        )
+        z = Zgloszenie.objects.create(
+            autor=szef, kategoria='zajęcia', tresc='<script>alert(1)</script> halo',
+            strona='/lekcje/', dane={'uczen': '<b>Zły</b>', 'lekcja_id': 5},
+        )
+        call_command('wyczyść_html')
+        u.refresh_from_db()
+        z.refresh_from_db()
+        for pole in ('szkola', 'imie_ucznia', 'rodzic', 'telefon_dodatkowy', 'notatka_od_rodzica'):
+            self.assertNotIn('<', getattr(u, pole) or '', pole)
+        self.assertIn('Kasia', u.imie_ucznia)
+        self.assertNotIn('<', z.tresc)
+        self.assertNotIn('<', z.dane['uczen'])
+        self.assertEqual(z.dane['lekcja_id'], 5)
