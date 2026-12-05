@@ -18,6 +18,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.db import transaction
+from django.utils.html import strip_tags
 from django.db.models import Q
 from django.core.mail import EmailMessage, send_mail
 from django.http import HttpResponse, JsonResponse, request
@@ -641,6 +642,18 @@ def wyslij_powiadomienie_nauczycielowi(request, uczen):
     except Exception as e:
         zapisz_blad_maila('powiadomienie_nauczycielowi', e)
 
+def _discord_escape(tekst):
+    """Ekranuje znaki markdownu Discorda w danych użytkownika (żeby np. „[x](url)”
+    nie robiło się klikalnym linkiem, a „<@id>” fałszywą wzmianką)."""
+    if tekst is None:
+        return ''
+    tekst = str(tekst)
+    BS = chr(92)  # backslash bez pisania go w kodzie
+    for znak in (BS, '`', '*', '_', '{', '}', '[', ']', '(', ')', '#', '>', '+', '-', '.', '|', '~', '<', '@'):
+        tekst = tekst.replace(znak, BS + znak)
+    return tekst
+
+
 def wyslij_discord_pierwsza_lekcja(request, uczen):
     """POST na DISCORD_WEBHOOK_URL: info o nowym uczniu i 1. lekcji ze wzmianką <@discord_id>
     korepetytora (jeśli podał ID na swoim koncie w „Mój tydzień")."""
@@ -655,11 +668,11 @@ def wyslij_discord_pierwsza_lekcja(request, uczen):
     discord_id = (getattr(nauczyciel, 'discord_id', '') or '').strip()
     wzmianka = f'<@{discord_id}> ' if discord_id else ''
     tresc = (
-        f'{wzmianka}**Nowy uczeń u {nauczyciel.imie} {nauczyciel.nazwisko}** — {uczen.imie_ucznia} {uczen.nazwisko_rodzica}\n'
-        f'Przedmiot: {uczen.przedmiot} — poziom: {uczen.poziom}\n'
-        f'Rodzic: {uczen.rodzic} (tel. {uczen.telefon_glowny})\n'
+        f'{wzmianka}**Nowy uczeń u {_discord_escape(nauczyciel.imie)} {_discord_escape(nauczyciel.nazwisko)}** — {_discord_escape(uczen.imie_ucznia)} {_discord_escape(uczen.nazwisko_rodzica)}\n'
+        f'Przedmiot: {_discord_escape(uczen.przedmiot)} — poziom: {_discord_escape(uczen.poziom)}\n'
+        f'Rodzic: {_discord_escape(uczen.rodzic)} (tel. {_discord_escape(uczen.telefon_glowny)})\n'
         f'1. lekcja: {uczen.pierwsza_lekcja:%d.%m.%Y o godz. %H:%M}\n'
-        f'Wpisał: {uczen.kto_umowil}'
+        f'Wpisał: {_discord_escape(uczen.kto_umowil)}'
     )
     try:
         import urllib.request as _urllib
@@ -4466,7 +4479,7 @@ def _link_do_lekcji(zg):
 def zazalenie(request):
     if request.method == 'POST':
         kategoria = request.POST.get('kategoria', '')
-        notatka = request.POST.get('notatka', '').strip()
+        notatka = strip_tags(request.POST.get('notatka', '')).strip()
         strona = request.POST.get('strona', '')
         if kategoria in KATEGORIE_ZAZALEN and notatka:
             # blokada podwójnego wysłania (dwuklik „Wyślij”): identyczne zgłoszenie

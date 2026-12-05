@@ -182,7 +182,7 @@ class HasloKomunikatTests(BazaR4):
         r = self.client.post('/zmiana-hasla/', {
             'old_password': 'Sup3rHaslo!', 'new_password1': 'NoweHaslo123!', 'new_password2': 'NoweHaslo123!',
         }, follow=True)
-        self.assertContains(r, 'nowym haśle')
+        self.assertContains(r, 'nowym hasłem')
 
 
 class UniqueConstraintTests(BazaR4):

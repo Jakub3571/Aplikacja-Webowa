@@ -8,6 +8,7 @@ from django import forms
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.utils.html import strip_tags
 from django.db import transaction
 
 from .models import (
@@ -229,6 +230,11 @@ class FormularzUcznia(forms.ModelForm):
 
     def clean(self):
         dane = super().clean()
+        # pola tekstowe nie moga zawierac HTML — obcinamy tagi przy zapisie
+        for pole in ('uczen_imie_nazwisko', 'rodzic', 'szkola', 'telefon_glowny', 'email_glowny',
+                     'telefon_dodatkowy', 'email_dodatkowy', 'korepetytor', 'notatka_od_rodzica'):
+            if dane.get(pole):
+                dane[pole] = strip_tags(dane[pole]).strip()
         pelne = (dane.get('uczen_imie_nazwisko') or '').strip()
         if pelne:
             czesci = pelne.split(None, 1)
