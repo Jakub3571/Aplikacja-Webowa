@@ -1383,7 +1383,7 @@ def edytuj_ucznia(request, uczen_id):
                         request,
                         f'Uwaga: telefon {tel} jest już w bazie — uczeń '
                         f'{inny_tel.imie_ucznia} {inny_tel.nazwisko_rodzica}. '
-                        'Sprawdz, czy to nie ten sam uczen (duplikat).',
+                        'Sprawdź, czy to nie ten sam uczeń (duplikat).',
                     )
             if mail not in ('', '-'):
                 inny_mail = Uczen.objects.filter(
