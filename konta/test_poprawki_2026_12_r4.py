@@ -197,6 +197,7 @@ class RaportDziennyDedupTests(BazaR4):
         from pathlib import Path
         from django.conf import settings
         plik = Path(settings.BASE_DIR) / '.ostatni_raport_dzienny.txt'
+        plik.unlink(missing_ok=True)  # stan ewentualnego prawdziwego runu z dzisiaj — czyścimy przed testem
         self.addCleanup(lambda: plik.unlink(missing_ok=True))
         call_command('raport_dzienny')
         call_command('raport_dzienny')
