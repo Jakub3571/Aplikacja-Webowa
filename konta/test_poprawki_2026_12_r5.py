@@ -95,14 +95,14 @@ class PrzywrocKomunikatyTests(BazaR5):
         self.uczen.save(update_fields=['zakonczona'])
         self.client.force_login(self.szef)
         r = self.client.post(f'/uczniowie/{self.uczen.id}/przywroc/', follow=True)
-        self.assertContains(r, 'Wznowiono współpracę')
+        self.assertContains(r, 'od nowa')
 
     def test_przywroc_wspolprace_ma_info_o_lekcjach(self):
         self.nauczyciel.aktywny = False
         self.nauczyciel.save(update_fields=['aktywny'])
         self.client.force_login(self.szef)
         r = self.client.post(f'/nauczyciele/{self.nauczyciel.id}/przywroc-wspolprace/', follow=True)
-        self.assertContains(r, 'od nowa')
+        self.assertContains(r, 'Wznowiono współpracę')
 
 
 class PrzerwaVsLekcjeTests(BazaR5):

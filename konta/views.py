@@ -1755,6 +1755,9 @@ def zakoncz_wspolprace(request, nauczyciel_id):
         if lekcja_jest_u_nauczyciela(l, nazwa_n)
     ]
     if request.method == 'POST':
+        if not nauczyciel.aktywny:
+            messages.info(request, 'Współpraca z tym korepetytorem była już zakończona — nic nie zmieniam.')
+            return redirect('archiwum')
         if przyszle_lekcje:
             uczniowie_txt = ', '.join(sorted({
                 f'{l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica} ({timezone.localtime(l.data):%d.%m %H:%M})'
@@ -1961,9 +1964,6 @@ def przelacz_konto(request, user_id):
             if lekcja_jest_u_nauczyciela(l, nazwa_n)
         ]
     if request.method == 'POST':
-        if not nauczyciel.aktywny:
-            messages.info(request, 'Współpraca z tym korepetytorem była już zakończona — nic nie zmieniam.')
-            return redirect('archiwum')
         if przyszle_lekcje:
             uczniowie_txt = ', '.join(sorted({
                 f'{l.uczen.imie_ucznia} {l.uczen.nazwisko_rodzica} ({timezone.localtime(l.data):%d.%m %H:%M})'
