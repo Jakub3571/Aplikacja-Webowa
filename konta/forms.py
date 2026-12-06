@@ -239,11 +239,16 @@ class FormularzUcznia(forms.ModelForm):
         if pelne:
             czesci = pelne.split(None, 1)
             dane['imie_ucznia'] = czesci[0]
-            dane['nazwisko_rodzica'] = czesci[1] if len(czesci) > 1 else czesci[0]
+                        # jedno słowo (np. „H09”) nie dubluje się w nazwisku — zostaje „-”
+            dane['nazwisko_rodzica'] = czesci[1] if len(czesci) > 1 else '-'
         if self.instance and self.instance.pk:
+            # w edycji skasowane pole „imię i nazwisko” to błąd, nie milczący powrót do starego
+            wyslane = self.data.get('uczen_imie_nazwisko') if self.data is not None else None
+            if wyslane is not None and not wyslane.strip():
+                raise forms.ValidationError('Imię ucznia jest wymagane — nie można zostawić pustego pola.')
             dane['imie_ucznia'] = dane.get('imie_ucznia') or self.instance.imie_ucznia
             dane['nazwisko_rodzica'] = dane.get('nazwisko_rodzica') or self.instance.nazwisko_rodzica
-        if not dane.get('imie_ucznia') or not dane.get('nazwisko_rodzica'):
+        if not dane.get('imie_ucznia'):
             raise forms.ValidationError('Wpisz imię i nazwisko ucznia (np. Kasia Nowak).')
         data = dane.get('data_pierwszej_lekcji')
         godzina = dane.get('godzina_pierwszej_lekcji')

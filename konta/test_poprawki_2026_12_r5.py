@@ -95,7 +95,7 @@ class PrzywrocKomunikatyTests(BazaR5):
         self.uczen.save(update_fields=['zakonczona'])
         self.client.force_login(self.szef)
         r = self.client.post(f'/uczniowie/{self.uczen.id}/przywroc/', follow=True)
-        self.assertContains(r, 'od nowa')
+        self.assertContains(r, 'Wznowiono współpracę')
 
     def test_przywroc_wspolprace_ma_info_o_lekcjach(self):
         self.nauczyciel.aktywny = False
@@ -119,9 +119,10 @@ class PrzerwaVsLekcjeTests(BazaR5):
 
     def test_przerwa_krotsza_niz_odstep_przechodzi(self):
         dzien = date(2026, 10, 14)
+        self.lekcja.delete()  # lekcja z setUpa (14:00) też należy do tego K — przeszkadzałaby w parze
         Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 12, 0)))
         u2 = _uczen(imie_ucznia='Marek', nazwisko_rodzica='Lis', telefon_glowny='600999888', email_glowny='m@f.pl')
-        Lekcja.objects.create(uczen=u2, data=timezone.make_aware(datetime(2026, 10, 14, 12, 30)))
+        Lekcja.objects.create(uczen=u2, data=timezone.make_aware(datetime(2026, 10, 14, 13, 30))) # odstęp od końca 12:00 (13:00) do 13:30 = 30 min → przerwa 30 przechodzi
         self.client.force_login(self.szef)
         r = self.client.post(self.adres, {'dzien': dzien.isoformat(), 'akcja': 'zapisz_przerwe', 'przerwa': '30'})
         self.assertEqual(r.status_code, 200, r.content[:200])

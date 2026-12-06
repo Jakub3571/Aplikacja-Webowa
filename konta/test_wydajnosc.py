@@ -52,6 +52,15 @@ class WydajnoscTests(TestCase):
 
     def test_ajax_godziny_ma_malo_zapytan(self):
         data = (self.dzis + timedelta(days=1)).isoformat()
+        dd = date.fromisoformat(data)
+        for n in Nauczyciel.objects.filter(aktywny=True):
+            k = datetime.combine(date(2000, 1, 1), time(8, 0))
+            while k < datetime.combine(date(2000, 1, 1), time(18, 0)):
+                Dostepnosc.objects.get_or_create(
+                    nauczyciel=n, data_od=dd, data_do=dd,
+                    godzina_od=k.time(),
+                    godzina_do=(k + timedelta(minutes=30)).time())
+                k += timedelta(minutes=30)
         with CaptureQueriesContext(connection) as ctx:
             r = self.client.get(
                 '/korepetytorzy/dane/?tryb=godziny&przedmiot=matematyka'

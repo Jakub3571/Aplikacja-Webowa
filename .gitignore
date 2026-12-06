@@ -8,3 +8,4 @@ logi_maili.txt
 staticfiles/
 .cache/
 .ostatni_raport_dzienny.txt
+gdrive_service_account.json

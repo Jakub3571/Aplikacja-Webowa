@@ -1060,7 +1060,7 @@ class KreatorDyspozycyjnoscTests(TestCase):
     def test_usun_zakres_usuwa_tylko_wybrany_dzien_cykl_zostaje(self):
         # zakres zaznaczony przez korepetytora jest od razu cykliczny co tydzień do 31.08,
         # a ✖ (usun_zakres) kasuje godziny tylko z jednego, wybranego dnia
-        from konta.views import _koniec_wakacji
+        from konta.views import _koniec_wakacji, _czy_swieto
         self.client.logout()
         self.client.login(username='j.kowalski', password='M0taneHaslo!')
         adres = f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/'
@@ -1071,7 +1071,13 @@ class KreatorDyspozycyjnoscTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn('co tydzień', r.json()['komunikat'])
         # 4 sloty (14:00–16:00) w dniu d1 + 4 sloty co tydzień aż do końca wakacji (31.08)
-        tygodnie = ((_koniec_wakacji(d1) - d1).days // 7) + 1
+        # cykl co tydzień pomija święta (od r5) — liczymy tygodnie bez świąt
+        tygodnie = 0
+        _d = d1
+        while _d <= _koniec_wakacji(d1):
+            if not _czy_swieto(_d):
+                tygodnie += 1
+            _d += timedelta(days=7)
         self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 4 * tygodnie)
         r = self.client.post(adres, {'dzien': d2.isoformat(), 'akcja': 'usun_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 200)

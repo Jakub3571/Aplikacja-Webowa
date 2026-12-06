@@ -179,6 +179,13 @@ DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_EMAIL_FROM', 'panel@example.com')
 # Adresy, na które idzie powiadomienie o nowym uczniu (można wpisać kilka).
 # Puste na czas odzyskiwania skrzynki biurowej.
 # Gdy konto wróci (lub założymy nowe/płatne), wpisz tu adresy odbiorców powiadomień.
+# Google Drive (backup poza serwerem): ID folderu na Drive + plik klucza konta usługi.
+# Folder na Drive trzeba udostępnić e-mailowi konta usługi (service account).
+GDRIVE_FOLDER_ID = os.environ.get('GDRIVE_FOLDER_ID', '')
+GDRIVE_SERVICE_ACCOUNT_FILE = os.environ.get(
+    'GDRIVE_SERVICE_ACCOUNT_FILE', str(BASE_DIR / 'gdrive_service_account.json')
+)
+
 EMAILE_POWIADOMIEN = [
     a.strip() for a in os.environ.get(
         'EMAILE_POWIADOMIEN', 'biuro.nowoczesne.korepetycje@gmail.com'
