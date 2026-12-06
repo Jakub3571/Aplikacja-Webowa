@@ -29,6 +29,7 @@
   <form method="post" class="formularz" id="formularz-ucznia"
     onsubmit="var b=this.querySelector('button[type=submit]'); if(b){b.disabled=true;}">
     {% csrf_token %}
+    <input type="hidden" name="wersja_edycji" value="{{ uczen.wersja_edycji }}">
     <label for="{{ form.data_pierwszej_lekcji.id_for_label }}">Data 1. lekcji <span class="podpowiedz">(zostaw puste, aby nie zmieniać terminu)</span></label>
     {{ form.data_pierwszej_lekcji }}
 

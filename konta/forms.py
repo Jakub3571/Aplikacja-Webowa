@@ -1,5 +1,6 @@
 """Formularze: logowanie, zmiana hasła, dodawanie ucznia i nauczyciela."""
 
+import re
 from datetime import date, datetime, time
 
 from django.utils import timezone
@@ -22,6 +23,12 @@ from .models import (
     UstawieniaPlatnosci,
     UstawieniaProwizji,
 )
+
+def norm_kwota_txt(txt):
+    """Normalizuje tekst kwoty przed DecimalField: spacje (także nbsp) i przecinek → kropka.
+    „1 200,50”, „1200,50” i „1200.50” przechodzą jako 1200.50."""
+    return (txt or '').strip().replace(chr(160), '').replace(' ', '').replace(',', '.')
+
 
 WYBIERZ_PRZEDMIOT = [('', '— wybierz przedmiot —')] + list(PRZEDMIOTY)
 
@@ -274,6 +281,21 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
         help_text='wpisz kwotę ręcznie albo zostaw puste — zmiana rodzaju dotyczy tylko przyszłości. UWAGA: przy „z góry do 30 czerwca” i płatnościach okresowych aplikacja sama niczego nie dolicza do następnego okresu — liczy się tylko „kwota za okres” (to celowe).',
     )
 
+    def __init__(self, *args, **kwargs):
+        if args and hasattr(args[0], 'copy'):
+            dane = args[0].copy()
+            for nazwa in ('kwota_okresu', 'cena_lekcji', 'cena_dodatkowej', 'reszta_miesiaca'):
+                if dane.get(nazwa):
+                    dane[nazwa] = norm_kwota_txt(dane[nazwa])
+            args = (dane,) + args[1:]
+        elif kwargs.get('data') is not None and hasattr(kwargs['data'], 'copy'):
+            dane = kwargs['data'].copy()
+            for nazwa in ('kwota_okresu', 'cena_lekcji', 'cena_dodatkowej', 'reszta_miesiaca'):
+                if dane.get(nazwa):
+                    dane[nazwa] = norm_kwota_txt(dane[nazwa])
+            kwargs['data'] = dane
+        super().__init__(*args, **kwargs)
+
     class Meta:
         model = UstawieniaPlatnosci
         fields = ['rodzaj', 'kwota_okresu', 'termin_dzien', 'cena_lekcji', 'cena_dodatkowej']
@@ -308,6 +330,21 @@ class FormularzUstawienPlatnosci(forms.ModelForm):
 
 class FormularzUstawienProwizji(forms.ModelForm):
     """Stawki prowizji setterów (etap 4d) — edytuje tylko szef w zakładce Ustawienia."""
+
+    def __init__(self, *args, **kwargs):
+        if args and hasattr(args[0], 'copy'):
+            dane = args[0].copy()
+            for nazwa in ('prowizja_pierwsza_lekcja', 'prowizja_fanpage'):
+                if dane.get(nazwa):
+                    dane[nazwa] = norm_kwota_txt(dane[nazwa])
+            args = (dane,) + args[1:]
+        elif kwargs.get('data') is not None and hasattr(kwargs['data'], 'copy'):
+            dane = kwargs['data'].copy()
+            for nazwa in ('prowizja_pierwsza_lekcja', 'prowizja_fanpage'):
+                if dane.get(nazwa):
+                    dane[nazwa] = norm_kwota_txt(dane[nazwa])
+            kwargs['data'] = dane
+        super().__init__(*args, **kwargs)
 
     class Meta:
         model = UstawieniaProwizji
@@ -380,7 +417,7 @@ class FormularzUzytkownika(forms.ModelForm):
         if self.is_bound and hasattr(self.data, 'getlist'):
             przedmioty = self.data.getlist('w_przedmiot')
             poziomy = self.data.getlist('w_poziom')
-            stawki = self.data.getlist('w_stawka')
+            stawki = [norm_kwota_txt(s) for s in self.data.getlist('w_stawka')]
             for idx, przedmiot in enumerate(przedmioty):
                 if not przedmiot:
                     continue
@@ -395,6 +432,10 @@ class FormularzUzytkownika(forms.ModelForm):
             self.wiersze_przedmiotow = [{'przedmiot': '', 'poziom': 'podstawówka', 'stawka': ''}]
         self.fields_przedmioty = list(PRZEDMIOTY)
         self.fields['email'].required = False
+        self.fields['first_name'].required = True
+        self.fields['first_name'].widget.attrs['required'] = True
+        self.fields['last_name'].required = True
+        self.fields['last_name'].widget.attrs['required'] = True
 
     class Meta:
         model = Pracownik
@@ -403,6 +444,17 @@ class FormularzUzytkownika(forms.ModelForm):
             'username': 'Nazwa do logowania, np. j.kowalski',
             'email': 'Podaj prawdziwy adres e-mail — wysyłamy na niego link Meet, przypomnienia i reset hasła. Puste = tymczasowy login@konta.local.',
         }
+
+    def clean_username(self):
+        u = (self.cleaned_data.get('username') or '').strip()
+        if not re.fullmatch(r'[a-zA-Z0-9._@+-]+', u):
+            raise forms.ValidationError('Login może zawierać tylko litery łacińskie (a-z), cyfry i znaki . _ @ + - (bez polskich znaków).')
+        qs = Pracownik.objects.filter(username__iexact=u)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError('Taki login już istnieje (wielkość liter nie ma znaczenia) — wybierz inny.')
+        return u
 
     def clean(self):
         dane = super().clean()
@@ -469,6 +521,10 @@ class FormularzUzytkownika(forms.ModelForm):
                 except ValueError:
                     raise forms.ValidationError(
                         f'Stawka dla {w["przedmiot"]} ({w["poziom"]}) musi być liczbą większą od 0.'
+                    )
+                if stawka > 500 and 'potwierdzam_stawka' not in self.data:
+                    raise forms.ValidationError(
+                        f'Stawka {stawka} zł dla {w["przedmiot"]} wygląda na pomyłkę — zaznacz „Na pewno tyle” i zapisz ponownie.'
                     )
         return dane
 

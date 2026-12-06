@@ -744,6 +744,8 @@ class UzytkownicyTests(TestCase):
         self.client.force_login(self.user)
         dane = {
             'username': 'szef2',
+            'first_name': 'Nowy',
+            'last_name': 'Szef',
             'email': 'szef2@f.pl',
             'haslo1': 'M0taneHaslo!',
             'haslo2': 'M0taneHaslo!',
@@ -987,6 +989,8 @@ class KontoNauczycielaTests(TestCase):
         self.client.force_login(self.admin)
         dane = {
             'username': 'prac',
+            'first_name': 'Prac',
+            'last_name': 'Pracownik',
             'email': 'p@f.pl',
             'haslo1': 'M0taneHaslo!',
             'haslo2': 'M0taneHaslo!',
@@ -2711,10 +2715,12 @@ class ZgloszenieKoordynatorTests(TestCase):
 
     def test_korepetytor_odwolaj_lekcje_dostaje_403_i_lekcja_zostaje(self):
         self.client.force_login(self.tutor)
-        r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'odwolaj_lekcje', 'lekcja_id': self.lekcja.id})
+        # lekcja w przyszłości: K dostaje 403 + zgłoszenie (miniona lekcja dostaje 400 z podpowiedzią — patrz test_mniejsze_r6)
+        przyszla = Lekcja.objects.create(uczen=self.uczen, data=timezone.now() + timedelta(days=3))
+        r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'odwolaj_lekcje', 'lekcja_id': przyszla.id})
         self.assertEqual(r.status_code, 403)
-        self.lekcja.refresh_from_db()
-        self.assertFalse(self.lekcja.odwolana)
+        przyszla.refresh_from_db()
+        self.assertFalse(przyszla.odwolana)
         self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor, kategoria='zajęcia').count(), 1)
 
     def test_korepetytor_przesun_na_zajety_termin_dostaje_400_bez_zgloszenia(self):

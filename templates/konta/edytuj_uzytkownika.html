@@ -22,6 +22,7 @@
     <p class="podpowiedz">Przydatne, gdy ktoś zapomniał hasła — minimum 8 znaków, nie same cyfry.</p>
     <label for="id_haslo2">Powtórz nowe hasło</label>
     <input type="password" name="haslo2" id="id_haslo2" autocomplete="new-password" placeholder="powtórz nowe hasło">
+    <label style="font-weight:normal"><input type="checkbox" name="potwierdzam_stawka" value="1"> Na pewno tyle (stawka powyżej 500 zł)</label>
     <button type="submit">Zapisz zmiany</button>
   </form>
 
@@ -35,6 +36,7 @@
     <label for="id_telefon">Telefon</label>
     <input type="text" name="telefon" id="id_telefon" value="{{ uzytkownik.telefon }}">
 
+    <label style="font-weight:normal"><input type="checkbox" name="potwierdzam_stawka" value="1"> Na pewno tyle (stawka powyżej 500 zł)</label>
     <button type="submit">Zapisz zmiany</button>
   </form>
   <a class="powrot" href="{% url 'uzytkownicy' %}">← Wróć do listy użytkowników</a>

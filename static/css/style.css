@@ -57,6 +57,8 @@ body {
   .tabela-siata th, .tabela-siata td { padding: 0.3rem 0.35rem; }
   .tabela-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
   .cb { font-size: 1.15rem; padding: 0.25rem 0.5rem; }
+  button[type="submit"] { max-width: 100%; white-space: normal; }
+  .karta form button[type="submit"] { width: 100%; }
 }
 
 .karta {

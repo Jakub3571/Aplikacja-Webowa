@@ -31,6 +31,7 @@ from .tokens import token_generator_resetu
 from .forms import (
 
     POZIOM_UCZEN_NA_NAUCZYCIELA,
+    norm_kwota_txt,
     FormularzLogowania,
     FormularzPrzedmiotuUcznia,
     FormularzUcznia,
@@ -95,6 +96,29 @@ def zl(kwota):
 def _tel_norm(t):
     """Telefon do porównania: tylko cyfry i + ('511 222 333' == '511222333')."""
     return re.sub(r'[^0-9+]', '', t or '')
+
+
+PROG_STAWKI = 500      # stawka K powyżej tego (zł) = prośba o potwierdzenie
+PROG_KWOTY = 10000     # kwota okresu / reszta miesiąca powyżej tego (zł) = potwierdzenie
+PROG_WPLATY = 1000     # wpłata powyżej tego (zł) = potwierdzenie
+
+
+def _ostrzez_telefon(tel):
+    """Ostrzeżenie (NIE blokada) przy podejrzanym telefonie: litery albo za krótki."""
+    t = (tel or '').strip()
+    if t in ('', '-'):
+        return None
+    if re.fullmatch(r'[+]?[0-9][0-9 ]{8,14}', t):
+        return None
+    return f'Telefon „{t}” wygląda podejrzanie (litery albo za krótki) — sprawdź literówkę (np. litera O zamiast zera).'
+
+
+def _norm_link_meet(link):
+    """Link Meet bez schematu dostaje https:// („meet.google.com/x” staje się „https://meet.google.com/x”)."""
+    link = (link or '').strip()
+    if link and not link.lower().startswith(('http://', 'https://')):
+        link = 'https://' + link
+    return link
 
 # Kolory poziomów w zakładce Uczniowie (kalendarz dostępności) — tylko tu, nie globalnie
 MAPA_KLAS_POZIOMOW = {
@@ -1131,6 +1155,10 @@ def uczniowie(request):
                 'uczniowie': uczniowie_lista,
                 'dost': dost,
             })
+        for _t in (uczen.telefon_glowny, uczen.telefon_dodatkowy):
+            _o = _ostrzez_telefon(_t)
+            if _o:
+                messages.warning(request, _o)
         uczen.kto_umowil = request.user.get_full_name() or request.user.username
         uczen.umowil = request.user
         # ostrzeżenie o duplikacie: telefon / e-mail już w bazie (inny aktywny uczeń)
@@ -1358,6 +1386,15 @@ def edytuj_ucznia(request, uczen_id):
         return redirect('edytuj_ucznia', uczen_id=uczen.id)
 
     if request.method == 'POST':
+        # optimistic locking: dwie otwarte karty ucznia — druga nie nadpisze pierwszej
+        wersja_post = request.POST.get('wersja_edycji')
+        if wersja_post is not None:
+            try:
+                if int(wersja_post) != (uczen.wersja_edycji or 0):
+                    messages.error(request, 'Ktoś inny edytował tego ucznia w międzyczasie — odśwież stronę (F5), przejrzyj zmiany i zapisz ponownie.')
+                    return redirect('edytuj_ucznia', uczen_id=uczen.id)
+            except (ValueError, TypeError):
+                pass
         # przedmiot musi być taki, którego uczy wybrany korepetytor — takie samo sprawdzenie jak przy dodawaniu
         _k_txt = request.POST.get('korepetytor', '')
         _n = nauczyciel_z_korepetytora(_k_txt)
@@ -1387,6 +1424,7 @@ def edytuj_ucznia(request, uczen_id):
             zapisany.pierwsza_lekcja = form.cleaned_data.get('pierwsza_lekcja') or uczen.pierwsza_lekcja
             zmienione = ', '.join(form.changed_data) or 'brak zmian'
             zaloguj_zmiane(request.user, 'edycja_ucznia', f'{zapisany.imie_ucznia} {zapisany.nazwisko_rodzica} — zmienione pola: {zmienione}.', zapisany)
+            zapisany.wersja_edycji = (uczen.wersja_edycji or 0) + 1
             zapisany.save()
                         # ostrzezenie o duplikacie (telefon / e-mail juz w bazie)
             tel = (zapisany.telefon_glowny or '').strip()
@@ -1418,6 +1456,11 @@ def edytuj_ucznia(request, uczen_id):
                     )
             # zmiana terminu 1. lekcji: przesuwamy GŁÓWNĄ lekcję ucznia (przedmiot główny)
                         # zmiana korepetytora: nowy K musi mieć wolne wszystkie terminy lekcji ucznia
+            blad_terminu = False
+            for _t in (zapisany.telefon_glowny, zapisany.telefon_dodatkowy):
+                _o = _ostrzez_telefon(_t)
+                if _o:
+                    messages.warning(request, _o)
             if stary_korepetytor and stary_korepetytor.strip().lower() != (zapisany.korepetytor or '').strip().lower():
                 nowy_n = nauczyciel_z_korepetytora(zapisany.korepetytor)
                 if nowy_n:
@@ -1438,7 +1481,6 @@ def edytuj_ucznia(request, uczen_id):
                         zapisany.save(update_fields=['korepetytor'])
                         blad_terminu = True
             # i blokadę godziny u korepetytora — nowy termin musi być wolny
-            blad_terminu = False
             nowy_termin = zapisany.pierwsza_lekcja
             if nowy_termin and stary_termin and nowy_termin != stary_termin:
                 nauczyciel = nauczyciel_z_korepetytora(zapisany.korepetytor)
@@ -2462,7 +2504,7 @@ def kalendarz_dane(request, nauczyciel_id):
             PrzerwaDnia.objects.filter(nauczyciel=nauczyciel, data=dzien_data).delete()
         komunikat = f'Plan dnia {zrodlo:%d.%m.%Y} wklejono na {dzien_data:%d.%m.%Y}.'
     elif akcja == 'zapisz_link':
-        link = (request.POST.get('link_meet') or '').strip()
+        link = _norm_link_meet(request.POST.get('link_meet'))
         if link and not link.lower().startswith('https://meet.google.com/'):
             return JsonResponse({'blad': 'To nie jest link Google Meet — adres musi zaczynać się od https://meet.google.com/ (ten link idzie do rodziców).'}, status=400)
         nauczyciel.link_meet = link
@@ -2567,6 +2609,8 @@ def kalendarz_dane(request, nauczyciel_id):
         if not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return JsonResponse({'blad': 'To nie jest lekcja tego korepetytora.'}, status=403)
         if akcja == 'odwolaj_lekcje' and not lekcja.odwolana and not czy_szef(request.user):
+            if timezone.localtime(lekcja.data) < timezone.now():
+                return JsonResponse({'blad': 'Ta lekcja już minęła — nie odwołuj jej przez ✖. Wypełnij formularz po lekcji (✎) i zaznacz „nie odbyła się”.'}, status=400)
             return _prosi_o_koordynatora(
                 request, nauczyciel, timezone.localtime(lekcja.data).date(),
                 f'odwołać zajęcia {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} (uczeń: {lekcja.uczen})',
@@ -2733,6 +2777,9 @@ def lekcje(request):
     if request.method == 'POST' and 'szybka_lekcja' in request.POST:
         if not nauczyciel:
             raise PermissionDenied
+        if not request.POST.get('uczen_id'):
+            messages.error(request, 'Najpierw wybierz ucznia z listy (pole „Uczeń” w formularzu „＋ Dodaj lekcję”).')
+            return redirect('lekcje')
         uczen = get_object_or_404(Uczen, pk=request.POST.get('uczen_id'), zakonczona=False)
         if uczen.zawieszona:
             messages.error(request, 'Uczeń ma zawieszoną współpracę — najpierw wznów współpracę w Płatnościach ucznia, potem dodawaj lekcje.')
@@ -3456,6 +3503,9 @@ def uzytkownicy(request):
                 'czy_szef': False,
                 'czy_koordynator': czy_koordynator(request.user),
             })
+        _o = _ostrzez_telefon(form.cleaned_data.get('telefon'))
+        if _o:
+            messages.warning(request, _o)
         try:
             nowy_uzytkownik = form.zapisz()
         except Exception as e:
@@ -4056,7 +4106,7 @@ def umow_lekcje_cykliczna(request, uczen_id):
     if request.method == 'POST':
         okres = request.POST.get('okres', 'miesiac')
         co_2_tygodnie = False # opcja „co 2 tygodnie” usunięta całkowicie — lekcje cykliczne zawsze co tydzień
-        link_meet = request.POST.get('link_meet', '').strip()
+        link_meet = _norm_link_meet(request.POST.get('link_meet'))
         try:
             data_poczatkowa = date.fromisoformat(request.POST.get('data_od', '') or request.POST.get('data_poczatkowa', ''))
         except ValueError:
@@ -4253,12 +4303,14 @@ def ocena_lekcji(request, lekcja_id):
             return redirect('moj_tydzien')
         return redirect('kalendarz_zbiorczy')
     # formularz dostępny dopiero PO zakończeniu lekcji — inaczej K mógłby „nabić” sobie lekcje z góry
-    koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
+    start_lekcji = timezone.localtime(lekcja.data)
+    koniec_lekcji = start_lekcji + timedelta(minutes=GODZINA_LEKCJI)
     if koniec_lekcji > timezone.now() and not czy_szef(request.user):
-        messages.error(
-            request,
-            f'Formularz po lekcji będzie dostępny dopiero po jej zakończeniu ({koniec_lekcji:%d.%m.%Y %H:%M}).',
-        )
+        if start_lekcji > timezone.now():
+            tekst = f'Ta lekcja jeszcze się nie zaczęła (start: {start_lekcji:%d.%m.%Y %H:%M}) — formularz po lekcji otworzy się po jej zakończeniu.'
+        else:
+            tekst = f'Lekcja jeszcze trwa — formularz po lekcji będzie dostępny po jej zakończeniu ({koniec_lekcji:%d.%m.%Y %H:%M}).'
+        messages.error(request, tekst)
         if getattr(request.user, 'nauczyciel_id', None):
             return redirect('moj_tydzien')
         return redirect('kalendarz_zbiorczy')
@@ -4302,7 +4354,7 @@ def ocena_lekcji(request, lekcja_id):
             elif skupienie < 4 and not skupienie_wyjasnienie:
                 bledy.append('Przy skupieniu poniżej 4 wpisz, co dokładnie się działo.')
             if not zadanie:
-                bledy.append('Wpisz zadanie domowe (lub „-”, jeśli nie było).')
+                zadanie = '-'
             if not bledy:
                 dane = {
                     'odbyla_sie': True, 'powod_nieodbycia': '',
@@ -5066,6 +5118,15 @@ def platnosci_ucznia(request, uczen_id):
             stary_rodzaj = u.rodzaj
             form = FormularzUstawienPlatnosci(request.POST, instance=u)
             if form.is_valid():
+                _duze = [etykieta for etykieta, w in (
+                    ('kwota za okres', form.cleaned_data.get('kwota_okresu')),
+                    ('kwota za resztę miesiąca', form.cleaned_data.get('reszta_miesiaca')),
+                    ('cena lekcji', form.cleaned_data.get('cena_lekcji')),
+                    ('cena dodatkowej lekcji', form.cleaned_data.get('cena_dodatkowej')),
+                ) if w is not None and w > PROG_KWOTY]
+                if _duze and 'potwierdzam' not in request.POST:
+                    messages.warning(request, f'Kwota powyżej {PROG_KWOTY} zł ({", ".join(_duze)}) wygląda na pomyłkę — zaznacz „Na pewno tyle” i zapisz ponownie.')
+                    return redirect('platnosci_ucznia', uczen_id=uczen.id)
                 nowe = form.save(commit=False)
                 teraz = timezone.now()
                 if stary_rodzaj != nowe.rodzaj and nowe.rodzaj in RODZAJE_OKRESOWE:
@@ -5117,7 +5178,7 @@ def platnosci_ucznia(request, uczen_id):
             else:
                 messages.info(request, 'Saldo ucznia nie jest dodatnie — nie ma czego spłacać.')
         elif 'zaplacono_czesciowo' in request.POST:
-            surowa = (request.POST.get('kwota') or '').strip().replace(',', '.')
+            surowa = norm_kwota_txt(request.POST.get('kwota'))
             # tylko cyfry (max 7 przed przecinkiem, 2 po) — „1e3”, „12345678” czy „abc” odrzucamy
             if not re.fullmatch(r'\d{1,7}(\.\d{1,2})?', surowa):
                 kwota = None
@@ -5125,6 +5186,8 @@ def platnosci_ucznia(request, uczen_id):
                 kwota = Decimal(surowa)
             if kwota is None or kwota <= 0:
                 messages.error(request, 'Podaj dodatnią kwotę wpłaty — same cyfry, maksymalnie 7 cyfr (np. 70 lub 99,50).')
+            elif kwota > PROG_WPLATY and 'potwierdzam' not in request.POST:
+                messages.warning(request, f'Wpłata {zl(kwota)} zł wygląda na dużą — zaznacz „Na pewno tyle” i zapisz ponownie.')
             else:
                 Wplata.objects.create(
                     uczen=uczen, kwota=kwota, data_wplywu=timezone.localdate(),

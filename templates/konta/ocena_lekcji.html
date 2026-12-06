@@ -52,7 +52,7 @@
       <textarea name="nie_poszlo" id="id_zle" rows="2">{% if dane_post %}{{ dane_post.nie_poszlo }}{% elif ocena %}{{ ocena.nie_poszlo }}{% endif %}</textarea>
 
       <label for="id_zadanie">6. Zadanie domowe <span class="gwiazdka">*</span> <span class="podpowiedz">(wpisz „-”, jeśli nie było)</span></label>
-      <textarea name="zadanie_domowe" id="id_zadanie" rows="2" required>{% if dane_post %}{{ dane_post.zadanie_domowe }}{% elif ocena %}{{ ocena.zadanie_domowe }}{% endif %}</textarea>
+      <textarea name="zadanie_domowe" id="id_zadanie" rows="2">{% if dane_post %}{{ dane_post.zadanie_domowe }}{% elif ocena %}{{ ocena.zadanie_domowe }}{% endif %}</textarea>
     </div>
 
     <button type="submit">Zapisz formularz</button>

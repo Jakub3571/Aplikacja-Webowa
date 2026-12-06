@@ -118,6 +118,7 @@ class Uczen(models.Model):
     powod_archiwum = models.CharField('powód archiwizacji', max_length=30, choices=POWODY_ARCHIWUM, blank=True, default='')
     powod_archiwum_inne = models.TextField('powód — dopisek (inne)', blank=True, default='')
     zakonczona_kiedy = models.DateTimeField('zakończono kiedy', null=True, blank=True)
+    wersja_edycji = models.PositiveIntegerField('wersja edycji', default=0)
     dodano = models.DateTimeField('data dodania', auto_now_add=True)
 
     class Meta:

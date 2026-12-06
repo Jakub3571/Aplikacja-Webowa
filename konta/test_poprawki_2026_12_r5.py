@@ -142,7 +142,7 @@ class HasloPodobneTests(BazaR5):
         r = self.client.post('/zmiana-hasla/', {
             'old_password': 'Sup3rHaslo!', 'new_password1': 'admin', 'new_password2': 'admin',
         }, follow=True)
-        self.assertContains(r, '„nazwa użytkownika”')
+        self.assertContains(r, '„nazwy użytkownika”')
 
 
 class SwietaTests(BazaR5):
