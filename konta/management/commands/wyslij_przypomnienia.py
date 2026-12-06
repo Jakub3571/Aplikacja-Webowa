@@ -33,9 +33,10 @@ class Command(BaseCommand):
                     PrzypomnienieLekcji.objects.create(lekcja=lekcja)
                     continue
               # przypomnienie idzie na oba maile rodzica (główny + dodatkowy)
-                adresy = [a for a in (uczen.email_glowny, uczen.email_dodatkowy) if a]
+                adresy = [a.strip() for a in (uczen.email_glowny, uczen.email_dodatkowy) if a and '@' in a]
                 if not adresy:
-                  continue
+                    PrzypomnienieLekcji.objects.create(lekcja=lekcja)  # brak adresu — nie ma komu wysłać, nie próbujemy w kółko
+                    continue
                 # przedmiot i link Meet: z karty przedmiotu dodatkowego, gdy lekcja do niej należy
                 if lekcja.przedmiot_karta_id:
                     karta = lekcja.przedmiot_karta

@@ -44,8 +44,9 @@ class Command(BaseCommand):
             uczen = lista[0].uczen
             if uczen.zakonczona:
                 continue
-            adresy = [a for a in (uczen.email_glowny, uczen.email_dodatkowy) if a]
+            adresy = [a.strip() for a in (uczen.email_glowny, uczen.email_dodatkowy) if a and '@' in a]
             if not adresy:
+                PrzypomnienieDzienne.objects.create(typ='uczen', ref_id=uczen.id, data=jutro)  # brak adresu — nie wysyłamy w kółko
                 continue
             if PrzypomnienieDzienne.objects.filter(typ='uczen', ref_id=uczen.id, data=jutro).exists():
                 continue
@@ -92,7 +93,7 @@ class Command(BaseCommand):
         # --- digest dla korepetytorów (grupowanie po nauczycielu) ---
         nauczyciele = list(Nauczyciel.objects.filter(aktywny=True))
         for n in nauczyciele:
-            if not n.email:
+            if not n.email or '@' not in n.email:
                 continue
             if PrzypomnienieDzienne.objects.filter(typ='nauczyciel', ref_id=n.id, data=jutro).exists():
                 continue
