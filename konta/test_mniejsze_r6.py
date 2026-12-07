@@ -176,6 +176,50 @@ class LinkMeetTests(BazaM):
         self.assertEqual(_norm_link_meet('https://meet.google.com/x'), 'https://meet.google.com/x')
         self.assertEqual(_norm_link_meet(''), '')
 
+    def test_blad_link_meet_helper(self):
+        from konta.views import _blad_link_meet
+        self.assertIsNone(_blad_link_meet(''))
+        self.assertIsNone(_blad_link_meet(None))
+        self.assertIsNone(_blad_link_meet('https://meet.google.com/abc-defg-hij'))
+        self.assertIsNone(_blad_link_meet('https://meet.google.com/ABC-DEFG-HIJ'))
+        for zly in ('https://meet.google.com/', 'https://meet.google.com/abc',
+                    'https://meet.google.com/abc-def', 'https://meet.google.com/abc-defg-hijx',
+                    'https://zoom.us/j/123', 'meet.google.com'):
+            self.assertIsNotNone(_blad_link_meet(zly), zly)
+
+    def test_zapisz_link_bez_kodu_odrzucony(self):
+        self.client.force_login(self.tutor)
+        for zly in ('https://meet.google.com/', 'https://meet.google.com/abc', 'https://meet.google.com/abc-def'):
+            r = self.client.post(self.adres, {
+                'dzien': '2026-12-07', 'akcja': 'zapisz_link', 'link_meet': zly,
+            })
+            self.assertEqual(r.status_code, 400, zly)
+            self.assertIn('kod', r.json()['blad'])
+        self.nauczyciel.refresh_from_db()
+        self.assertEqual(self.nauczyciel.link_meet, '')
+
+    def test_zapisz_link_pelny_zapisuje(self):
+        self.client.force_login(self.tutor)
+        r = self.client.post(self.adres, {
+            'dzien': '2026-12-07', 'akcja': 'zapisz_link',
+            'link_meet': 'https://meet.google.com/abc-defg-hij',
+        })
+        self.assertEqual(r.status_code, 200)
+        self.nauczyciel.refresh_from_db()
+        self.assertEqual(self.nauczyciel.link_meet, 'https://meet.google.com/abc-defg-hij')
+
+    def test_cykliczna_link_bez_kodu_odrzucony(self):
+        self.client.force_login(self.szef)
+        r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
+            'okres': 'miesiac', 'link_meet': 'https://meet.google.com/abc',
+            'data_od': '2026-12-08', 'data_do': '2026-12-31',
+            'slot_dzien': ['1'], 'slot_godzina': ['15:00'],
+        }, follow=True)
+        self.assertContains(r, 'kodem spotkania')
+        self.uczen.refresh_from_db()
+        self.assertEqual(self.uczen.link_meet, '')
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 1)
+
 
 class AkcjeKalendarzaTests(BazaM):
     def test_odwolanie_minionej_lekcji_przez_k_dostaje_podpowiedz(self):

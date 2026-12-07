@@ -8,8 +8,11 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from decimal import Decimal
+
 from konta.models import (Dostepnosc, Lekcja, Nauczyciel, Pracownik,
-                          PrzedmiotNauczyciela, Uczen)
+                          PrzedmiotNauczyciela, UstawieniaPlatnosci, Uczen,
+                          Wplata)
 
 
 class WydajnoscTests(TestCase):
@@ -68,3 +71,36 @@ class WydajnoscTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()['godziny'])
         self.assertLess(len(ctx.captured_queries), 40)
+
+
+class PlatnosciWydajnoscTests(TestCase):
+    """Płatności przy wielu uczniach (r8): stała liczba zapytań, bez N+1 per uczeń."""
+
+    def setUp(self):
+        self.user = Pracownik.objects.create_superuser('szef', 's@f.pl', 'Sup3rHaslo!')
+        self.client.force_login(self.user)
+        dzis = timezone.localdate()
+        for i in range(40):
+            u = Uczen.objects.create(
+                pierwsza_lekcja=timezone.make_aware(datetime.combine(dzis - timedelta(days=30), time(10, 0))),
+                przedmiot='matematyka', poziom='podstawowka', szkola='',
+                imie_ucznia='U%d' % i, nazwisko_rodzica='N%d' % i, rodzic='R%d' % i,
+                telefon_glowny='600111222', email_glowny='u%d@f.pl' % i, telefon_dodatkowy='',
+                korepetytor='Anna Kowalska', kto_umowil='szef',
+            )
+            UstawieniaPlatnosci.objects.create(
+                uczen=u, rodzaj='miesieczna', kwota_okresu=Decimal('300'),
+                cena_lekcji=Decimal('90'), cena_dodatkowej=Decimal('90'), termin_dzien=10,
+            )
+            for d in range(4):
+                Lekcja.objects.create(
+                    uczen=u, stawka=Decimal('90'),
+                    data=timezone.make_aware(datetime.combine(dzis - timedelta(days=30 + d), time(10, 0))),
+                )
+            Wplata.objects.create(uczen=u, kwota=Decimal('100'), data_wplywu=dzis)
+
+    def test_platnosci_strona_ma_malo_zapytan(self):
+        with CaptureQueriesContext(connection) as ctx:
+            r = self.client.get('/platnosci/')
+        self.assertEqual(r.status_code, 200)
+        self.assertLess(len(ctx.captured_queries), 60)

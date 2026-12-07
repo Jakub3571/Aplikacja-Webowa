@@ -39,14 +39,10 @@ def ustawienia_platnosci(uczen):
     return u
 
 
-def naleznosci_ucznia(uczen, do_dnia=None):
-    """Należności ucznia do dnia (domyślnie dziś) — lista słowników
-    {'kwota', 'termin', 'opis', 'zrodlo', 'id'} (id=None dla pozycji dynamicznych)."""
-    if do_dnia is None:
-        do_dnia = timezone.localdate()
-    u = ustawienia_platnosci(uczen)
+def _naleznosci_z_danych(uczen, u, do_dnia, naleznosci, wykluczone, lekcje):
+    """Wspólny trzon należności z już wczytanych danych (bez zapytań do bazy)."""
     wynik = []
-    for n in Naleznosc.objects.filter(uczen=uczen, aktywna=True, termin__lte=do_dnia):
+    for n in naleznosci:
         wynik.append({
             'kwota': n.kwota, 'termin': n.termin, 'opis': n.opis,
             'zrodlo': n.get_zrodlo_display(), 'id': n.id,
@@ -56,12 +52,8 @@ def naleznosci_ucznia(uczen, do_dnia=None):
         limit = min(limit, uczen.zawieszono_kiedy.date())
     if u.rodzaj == 'po_lekcji':
         # należność pojawia się PO terminie lekcji; odwołana / „nie odbyła się” — znika
-        wykluczone = set(
-            OcenaLekcji.objects.filter(lekcja__uczen=uczen, odbyla_sie=False)
-            .values_list('lekcja_id', flat=True)
-        )
-        for lekcja in Lekcja.objects.filter(uczen=uczen, odwolana=False, data__date__lte=limit):
-            if lekcja.id in wykluczone:
+        for lekcja in lekcje:
+            if lekcja.data.date() > limit or lekcja.id in wykluczone:
                 continue
             wynik.append({
                 'kwota': u.cena_lekcji,
@@ -94,6 +86,88 @@ def naleznosci_ucznia(uczen, do_dnia=None):
             'zrodlo': 'okres',
             'id': None,
         })
+    return wynik
+
+
+def naleznosci_ucznia(uczen, do_dnia=None):
+    """Należności ucznia do dnia (domyślnie dziś) — lista słowników
+    {'kwota', 'termin', 'opis', 'zrodlo', 'id'} (id=None dla pozycji dynamicznych)."""
+    if do_dnia is None:
+        do_dnia = timezone.localdate()
+    u = ustawienia_platnosci(uczen)
+    naleznosci = list(Naleznosc.objects.filter(uczen=uczen, aktywna=True, termin__lte=do_dnia))
+    wykluczone = set(
+        OcenaLekcji.objects.filter(lekcja__uczen=uczen, odbyla_sie=False)
+        .values_list('lekcja_id', flat=True)
+    )
+    lekcje = list(Lekcja.objects.filter(uczen=uczen, odwolana=False))
+    return _naleznosci_z_danych(uczen, u, do_dnia, naleznosci, wykluczone, lekcje)
+
+
+def naleznosci_bulk(uczniowie, do_dnia=None):
+    """Należności zbiorczo dla listy uczniów — kilka zapytań zamiast per uczeń.
+    Zwraca {uczen_id: [pozycje]}. Uczeń bez ustawień dostaje domyślne jak przy get_or_create,
+    ale na GET ich nie zapisujemy do bazy."""
+    if do_dnia is None:
+        do_dnia = timezone.localdate()
+    uczniowie = list(uczniowie)
+    ids = [u.id for u in uczniowie]
+    if not ids:
+        return {}
+    ust_map = {x.uczen_id: x for x in UstawieniaPlatnosci.objects.filter(uczen_id__in=ids)}
+    nal_map = {}
+    for n in Naleznosc.objects.filter(uczen_id__in=ids, aktywna=True, termin__lte=do_dnia):
+        nal_map.setdefault(n.uczen_id, []).append(n)
+    wykluczone = set(
+        OcenaLekcji.objects.filter(lekcja__uczen_id__in=ids, odbyla_sie=False)
+        .values_list('lekcja_id', flat=True)
+    )
+    lekcje_map = {}
+    for l in Lekcja.objects.filter(uczen_id__in=ids, odwolana=False):
+        lekcje_map.setdefault(l.uczen_id, []).append(l)
+    wynik = {}
+    for u in uczniowie:
+        ust = ust_map.get(u.id)
+        if ust is None:
+            ust = UstawieniaPlatnosci(
+                uczen=u, rodzaj='po_lekcji',
+                cena_lekcji=cena_lekcji_dla(u.poziom),
+                cena_dodatkowej=cena_lekcji_dla(u.poziom),
+                termin_dzien=10,
+            )
+        wynik[u.id] = _naleznosci_z_danych(u, ust, do_dnia, nal_map.get(u.id, []), wykluczone, lekcje_map.get(u.id, []))
+    return wynik
+
+
+def _wplaty_bulk(ids):
+    return {
+        w['uczen_id']: (w['s'] or Decimal('0'))
+        for w in Wplata.objects.filter(uczen_id__in=ids, rozdzielona=False)
+        .values('uczen_id').annotate(s=Sum('kwota'))
+    }
+
+
+def salda_z_naleznosci(uczniowie, naleznosci_map):
+    """{uczen_id: saldo} z gotowych należności + zbiorcza suma wpłat (1 zapytanie)."""
+    wplaty = _wplaty_bulk([u.id for u in uczniowie])
+    return {
+        u.id: sum((n['kwota'] for n in naleznosci_map.get(u.id, [])), Decimal('0')) - wplaty.get(u.id, Decimal('0'))
+        for u in uczniowie
+    }
+
+
+def przeterminowane_bulk(do_dnia=None):
+    """Jak przeterminowane, ale zbiorczo (stała liczba zapytań, nie per uczeń)."""
+    if do_dnia is None:
+        do_dnia = timezone.localdate()
+    wszyscy = list(Uczen.objects.all().select_related('umowil'))
+    nal = naleznosci_bulk(wszyscy, do_dnia)
+    salda = salda_z_naleznosci(wszyscy, nal)
+    wynik = []
+    for u in wszyscy:
+        if salda[u.id] > 0 and any(n['termin'] < do_dnia for n in nal[u.id]):
+            wynik.append({'uczen': u, 'kwota': salda[u.id]})
+    wynik.sort(key=lambda w: w['kwota'], reverse=True)
     return wynik
 
 

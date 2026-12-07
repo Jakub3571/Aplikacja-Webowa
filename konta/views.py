@@ -68,8 +68,11 @@ from .models import (
 
 from .platnosci import (
     RODZAJE_OKRESOWE,
+    naleznosci_bulk,
     naleznosci_ucznia,
     przeterminowane,
+    przeterminowane_bulk,
+    salda_z_naleznosci,
     saldo_ucznia,
     ustawienia_platnosci,
 )
@@ -119,6 +122,20 @@ def _norm_link_meet(link):
     if link and not link.lower().startswith(('http://', 'https://')):
         link = 'https://' + link
     return link
+
+
+def _blad_link_meet(link):
+    """Pełny link Meet z kodem spotkania (abc-defg-hij); None gdy OK (lub pusty)."""
+    link = (link or '').strip()
+    if not link:
+        return None
+    prefix = 'https://meet.google.com/'
+    if not link.lower().startswith(prefix):
+        return 'To nie jest link Google Meet — adres musi zaczynać się od https://meet.google.com/ (ten link idzie do rodziców).'
+    kod = link[len(prefix):].strip().lower()
+    if not re.fullmatch(r'[a-z]{3}-[a-z]{4}-[a-z]{3}', kod):
+        return 'Podaj PEŁNY link Meet z kodem spotkania (np. https://meet.google.com/abc-defg-hij) — sam adres bez kodu nie zadziała.'
+    return None
 
 # Kolory poziomów w zakładce Uczniowie (kalendarz dostępności) — tylko tu, nie globalnie
 MAPA_KLAS_POZIOMOW = {
@@ -750,7 +767,7 @@ def pulpit(request):
         teraz = timezone.now()
         dzis = timezone.localdate()
         # przeterminowane płatności (saldo dodatnie = uczeń winien, po terminie)
-        przeterminowane_lista = przeterminowane(dzis)
+        przeterminowane_lista = przeterminowane_bulk(dzis)
         # aktywne zgłoszenia
         aktywne_zgloszenia = list(
             Zgloszenie.objects.filter(zrealizowane=False).select_related('autor').order_by('-utworzone')
@@ -2505,8 +2522,9 @@ def kalendarz_dane(request, nauczyciel_id):
         komunikat = f'Plan dnia {zrodlo:%d.%m.%Y} wklejono na {dzien_data:%d.%m.%Y}.'
     elif akcja == 'zapisz_link':
         link = _norm_link_meet(request.POST.get('link_meet'))
-        if link and not link.lower().startswith('https://meet.google.com/'):
-            return JsonResponse({'blad': 'To nie jest link Google Meet — adres musi zaczynać się od https://meet.google.com/ (ten link idzie do rodziców).'}, status=400)
+        blad = _blad_link_meet(link)
+        if blad:
+            return JsonResponse({'blad': blad}, status=400)
         nauczyciel.link_meet = link
         nauczyciel.save()
         komunikat = 'Link Google Meet zapisany.' if link else 'Link Google Meet usunięty.'
@@ -3249,8 +3267,25 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
     stawki = StawkiProwizjiMiesiaca.objects.filter(rok=rok, miesiac=miesiac).first() or _ustawienia_prowizji()
     if wszyscy_uczniowie is None:
         wszyscy_uczniowie = list(Uczen.objects.prefetch_related('przedmioty_ucznia'))
+    else:
+        # karty przedmiotów zbiorczo (bez N+1 przy .przedmioty_ucznia.all())
+        id_do_ucznia = {
+            u.id: u
+            for u in Uczen.objects.filter(pk__in=[u.id for u in wszyscy_uczniowie]).prefetch_related('przedmioty_ucznia')
+        }
+        wszyscy_uczniowie = [id_do_ucznia.get(u.id, u) for u in wszyscy_uczniowie]
+    # odbyte z feedbackiem lekcje miesiąca — 1 zapytanie, grupowane po uczniu
+    odbyte_po_uczniu = {}
+    for l in _odbyte_z_feedbackiem(Lekcja.objects.filter(data__year=rok, data__month=miesiac)):
+        odbyte_po_uczniu.setdefault(l.uczen_id, []).append(l)
+    # pierwsza odbyta lekcja (all-time) per uczeń — 1 zapytanie
+    pierwsza_po_uczniu = {}
+    for l in _odbyte_z_feedbackiem(Lekcja.objects.all()).order_by('data').only('id', 'uczen_id', 'data'):
+        if l.uczen_id not in pierwsza_po_uczniu:
+            pierwsza_po_uczniu[l.uczen_id] = l
+    nauczyciele = list(Nauczyciel.objects.all().order_by('nazwisko', 'imie').prefetch_related('przedmioty'))
     rozliczenia = []
-    for nauczyciel in Nauczyciel.objects.all().order_by('nazwisko', 'imie'):
+    for nauczyciel in nauczyciele:
         nazwa = f'{nauczyciel.imie} {nauczyciel.nazwisko}'
         nazwa_low = nazwa.strip().lower()
         jego_uczniowie = [
@@ -3263,23 +3298,17 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
         kwota = Decimal('0')
         liczba_odbytych = 0
         for u in jego_uczniowie:
+            odbyte_u = odbyte_po_uczniu.get(u.id, [])
             if (u.korepetytor or '').strip().lower() == nazwa_low:
-                odbyte_qs = _odbyte_z_feedbackiem(Lekcja.objects.filter(
-                    uczen=u, odwolana=False, data__year=rok, data__month=miesiac,
-                    ocena__odbyla_sie=True, ocena__temat__gt='',
-                ))
-                liczba_odbytych += odbyte_qs.count()
-                for l in odbyte_qs:
+                liczba_odbytych += len(odbyte_u)
+                for l in odbyte_u:
                     # stawka z dnia lekcji (snapshot przy utworzeniu); brak → bieżąca stawka K
                     kwota += l.stawka if l.stawka is not None else nauczyciel.stawka_dla(u.przedmiot, u.poziom)
             for karta in u.przedmioty_ucznia.all():
                 if (karta.korepetytor or '').strip().lower() == nazwa_low:
-                    odbyte_qs = _odbyte_z_feedbackiem(Lekcja.objects.filter(
-                        uczen=u, przedmiot_karta=karta,
-                        data__year=rok, data__month=miesiac,
-                    ))
-                    liczba_odbytych += odbyte_qs.count()
-                    for l in odbyte_qs:
+                    odbyte_karty = [l for l in odbyte_u if l.przedmiot_karta_id == karta.id]
+                    liczba_odbytych += len(odbyte_karty)
+                    for l in odbyte_karty:
                         kwota += l.stawka if l.stawka is not None else nauczyciel.stawka_dla(karta.przedmiot, karta.poziom)
         rozliczenia.append({
             'nauczyciel': nauczyciel,
@@ -3288,24 +3317,23 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
             'liczba_odbytych': liczba_odbytych,
             'kwota': kwota,
         })
-    # prowizje osób umawiających (setterów) za miesiąc
+    # prowizje osób umawiających (setterów) za miesiąc — 1 zapytanie o pracowników zamiast per ID
     pracownicy_z_uczniami = {}
     for u in wszyscy_uczniowie:
         if u.umowil_id:
             pracownicy_z_uczniami.setdefault(u.umowil_id, []).append(u)
+    prac_map = {p.pk: p for p in Pracownik.objects.filter(pk__in=list(pracownicy_z_uczniami))}
     rozliczenia_pracownikow = []
     for pracownik_id, uczniowie_prac in pracownicy_z_uczniami.items():
-        pracownik = Pracownik.objects.filter(pk=pracownik_id).first()
+        pracownik = prac_map.get(pracownik_id)
         if not pracownik:
             continue
-        liczba_odbytych_prac = _odbyte_z_feedbackiem(Lekcja.objects.filter(
-            uczen__in=uczniowie_prac, data__year=rok, data__month=miesiac,
-        )).count()
+        liczba_odbytych_prac = sum(len(odbyte_po_uczniu.get(u.id, [])) for u in uczniowie_prac)
         nauczyciele_set = set()
         nowi_lekcja = 0
         nowi_fanpage = 0
         for u in uczniowie_prac:
-            pl = _pierwsza_odbyta_lekcja(u)
+            pl = pierwsza_po_uczniu.get(u.id)
             if pl and pl.data.year == rok and pl.data.month == miesiac:
                 nowi_lekcja += 1
                 if u.na_fanpage:
@@ -3452,7 +3480,7 @@ def platnosci(request):
     )
     dzis_plat = timezone.localdate()
     zawieszeni = list(Uczen.objects.filter(zakonczona=False, zawieszona=True))
-    przeterm = przeterminowane(dzis_plat)
+    przeterm = przeterminowane_bulk(dzis_plat)
     # zbiorczo: przyszle lekcje wszystkich uczniow z listy - 1 zapytanie zamiast per uczen
     wszyscy_na_liscie = (list(uczniowie_cykliczni) + list(uczniowie_pojedynczy)
                          + list(zaplaconi_cykliczni) + list(zaplaconi_pojedynczy) + list(historia)
@@ -3462,8 +3490,10 @@ def platnosci(request):
             uczen_id__in=[u.id for u in wszyscy_na_liscie],
             odwolana=False, data__gte=timezone.now()).order_by('data'):
         lekcje_po_uczniu.setdefault(l.uczen_id, []).append(l)
+    naleznosci_map = naleznosci_bulk(wszyscy_na_liscie, dzis_plat)
+    salda_map = salda_z_naleznosci(wszyscy_na_liscie, naleznosci_map)
     for u in wszyscy_na_liscie:
-        u.saldo = saldo_ucznia(u, dzis_plat)
+        u.saldo = salda_map[u.id]
         u.lekcje_dane = _lekcje_dane_z_listy(lekcje_po_uczniu.get(u.id, []))
         u.lekcje_json = json.dumps(u.lekcje_dane, ensure_ascii=False)
         u.lekcje_cykliczne_tekst = _lekcje_tekst_z_listy(lekcje_po_uczniu.get(u.id, []))
@@ -4122,6 +4152,10 @@ def umow_lekcje_cykliczna(request, uczen_id):
         okres = request.POST.get('okres', 'miesiac')
         co_2_tygodnie = False # opcja „co 2 tygodnie” usunięta całkowicie — lekcje cykliczne zawsze co tydzień
         link_meet = _norm_link_meet(request.POST.get('link_meet'))
+        blad_meet = _blad_link_meet(link_meet)
+        if blad_meet:
+            messages.error(request, blad_meet)
+            return redirect('lekcja_cykliczna', uczen_id=uczen.id)
         try:
             data_poczatkowa = date.fromisoformat(request.POST.get('data_od', '') or request.POST.get('data_poczatkowa', ''))
         except ValueError:
