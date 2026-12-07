@@ -185,6 +185,10 @@ GDRIVE_FOLDER_ID = os.environ.get('GDRIVE_FOLDER_ID', '')
 GDRIVE_SERVICE_ACCOUNT_FILE = os.environ.get(
     'GDRIVE_SERVICE_ACCOUNT_FILE', str(BASE_DIR / 'gdrive_service_account.json')
 )
+# token użytkownika OAuth (zalecane na zwykłe konto Gmail — patrz backup_do_drive)
+GDRIVE_TOKEN_FILE = os.environ.get(
+    'GDRIVE_TOKEN_FILE', str(BASE_DIR / 'gdrive_token.json')
+)
 
 EMAILE_POWIADOMIEN = [
     a.strip() for a in os.environ.get(

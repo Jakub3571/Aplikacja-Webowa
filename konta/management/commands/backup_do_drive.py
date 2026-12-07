@@ -6,9 +6,13 @@ Każdy plik dostaje nazwę z datą i dniem tygodnia oraz opis w Drive, np.:
   opis: "Backup bazy panelu z dnia 2026-12-06 (niedziela), rozmiar oryginału 1.6 MB, uczniów w bazie: 42"
 Plik leci skompresowany (gzip) — mniejszy transfer. Ten sam dzień nie ląduje dwa razy (dedup po nazwie).
 
-Autoryzacja: konto usługi (service account) — plik JSON klucza w ścieżce
-GDRIVE_SERVICE_ACCOUNT_FILE (domyślnie BASE_DIR/gdrive_service_account.json,
-plik w .gitignore). Folder na Drive udostępnić e-mailowi konta usługi.
+Autoryzacja (kolejność):
+1) token użytkownika OAuth — plik GDRIVE_TOKEN_FILE (domyślnie BASE_DIR/gdrive_token.json,
+   w .gitignore). Pliki lecą jako użytkownik (właściciel folderu) — działa też na zwykłe
+   konto Gmail (konto usługi nie ma własnego limitu storage i w „Mój Dysk” dostanie 403).
+2) konto usługi (service account) — plik GDRIVE_SERVICE_ACCOUNT_FILE (domyślnie
+   BASE_DIR/gdrive_service_account.json, w .gitignore); działa tylko gdy folder jest
+   w Shared Drive (Dysk współdzielony) — wtedy udostępnić e-mailowi konta usługi.
 
 CRON (razem z mailem backupu), np.:
   cd ~/aplikacja-webowa && source ~/venv/bin/activate && GDRIVE_FOLDER_ID=... python manage.py backup_do_drive
@@ -49,14 +53,16 @@ class Command(BaseCommand):
 
         folder_id = (getattr(settings, 'GDRIVE_FOLDER_ID', '') or '').strip()
         cred = Path(getattr(settings, 'GDRIVE_SERVICE_ACCOUNT_FILE', '') or (Path(settings.BASE_DIR) / 'gdrive_service_account.json'))
+        token = Path(getattr(settings, 'GDRIVE_TOKEN_FILE', '') or (Path(settings.BASE_DIR) / 'gdrive_token.json'))
         log = Path(settings.BASE_DIR) / 'logi_maili.txt'
-        if not folder_id or not cred.exists():
-            self.stdout.write('Pominięto Drive: brak GDRIVE_FOLDER_ID albo pliku klucza konta usługi (gdrive_service_account.json).')
+        if not folder_id or not (token.exists() or cred.exists()):
+            self.stdout.write('Pominięto Drive: brak GDRIVE_FOLDER_ID albo pliku gdrive_token.json / gdrive_service_account.json.')
             with open(log, 'a', encoding='utf-8') as f:
                 f.write(f'{date.today()} | backup_drive | pominięto (brak konfiguracji GDRIVE_FOLDER_ID / klucz JSON)\n')
             return
         try:
             from google.oauth2 import service_account
+            from google.oauth2.credentials import Credentials as UserCredentials
             from googleapiclient.discovery import build
             from googleapiclient.http import MediaFileUpload
         except ImportError:
@@ -69,10 +75,17 @@ class Command(BaseCommand):
         try:
             with open(plik, 'rb') as f_in, gzip.open(tmp_gz, 'wb', compresslevel=9) as f_out:
                 shutil.copyfileobj(f_in, f_out)
-            credentials = service_account.Credentials.from_service_account_file(
-                str(cred),
-                scopes=['https://www.googleapis.com/auth/drive.file'],
-            )
+            if token.exists():
+                # token użytkownika (OAuth) — pliki lecą jako użytkownik, działa na zwykłym Gmailu
+                credentials = UserCredentials.from_authorized_user_file(
+                    str(token), scopes=['https://www.googleapis.com/auth/drive'],
+                )
+            else:
+                # konto usługi — tylko Shared Drive (SA nie ma własnego storage w „Mój Dysk”)
+                credentials = service_account.Credentials.from_service_account_file(
+                    str(cred),
+                    scopes=['https://www.googleapis.com/auth/drive.file'],
+                )
             service = build('drive', 'v3', credentials=credentials, cache_discovery=False)
             # dedup: ten sam dzień nie ląduje dwa razy (cron może odpalić się częściej)
             istnieje = service.files().list(

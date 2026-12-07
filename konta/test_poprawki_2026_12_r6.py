@@ -266,6 +266,36 @@ class BackupDoDriveTests(TestCase):
                     call_command('backup_do_drive')
                     self.assertEqual(files.create.call_count, 1)
 
+    def test_token_oauth_wybierany_gdy_jest_plik_token(self):
+        try:
+            import google.oauth2.credentials  # noqa: F401
+            import googleapiclient.discovery  # noqa: F401
+        except ImportError:
+            self.skipTest('brak bibliotek google w środowisku testowym')
+        from unittest import mock as _mock
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t)
+            (base / 'backupy').mkdir()
+            (base / 'backupy' / 'backup_2026-12-06.sqlite3').write_bytes(b'sqlite' * 100)
+            (base / 'gdrive_token.json').write_text('{"token": "x", "refresh_token": "y", "client_id": "c", "client_secret": "s", "token_uri": "u", "scopes": []}')
+            with override_settings(BASE_DIR=base, GDRIVE_FOLDER_ID='FOLDER123',
+                                   GDRIVE_TOKEN_FILE=str(base / 'gdrive_token.json'),
+                                   GDRIVE_SERVICE_ACCOUNT_FILE=str(base / 'nie_ma.json')):
+                with (_mock.patch('google.oauth2.credentials.Credentials.from_authorized_user_file', return_value=object()) as mock_usr,
+                      _mock.patch('googleapiclient.discovery.build') as mock_build):
+                    files = _mock.Mock()
+                    service = _mock.Mock()
+                    service.files.return_value = files
+                    files.list.return_value.execute.return_value = {'files': []}
+                    files.create.return_value.execute.return_value = {
+                        'id': 'X1', 'name': 'backup_2026-12-06_niedziela.sqlite3.gz', 'webViewLink': 'http://x',
+                    }
+                    mock_build.return_value = service
+                    call_command('backup_do_drive')
+                    mock_usr.assert_called_once()
+                    self.assertEqual(files.create.call_count, 1)
+                    self.assertEqual(files.create.call_args.kwargs['body']['parents'], ['FOLDER123'])
+
     def test_bez_konfiguracji_pomija_i_loguje(self):
         with tempfile.TemporaryDirectory() as t:
             base = Path(t)

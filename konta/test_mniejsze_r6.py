@@ -269,6 +269,19 @@ class EdycjaWersjaTests(BazaM):
         self.assertEqual(self.uczen.telefon_glowny, '600999000')
         self.assertEqual(self.uczen.wersja_edycji, 1)
 
+class PrzeliczPierwszeLekcjeTests(BazaM):
+    def test_przelicza_tylko_urwane_wskazania_i_jest_idempotentne(self):
+        # lekcja została przesunięta (stary błąd): pl wskazuje na 16:10, lekcja jest o 15:00
+        self.lekcja.data = timezone.make_aware(datetime(2026, 12, 7, 15, 0))
+        self.lekcja.save(update_fields=['data'])
+        self.assertEqual(self.uczen.pierwsza_lekcja, timezone.make_aware(datetime(2026, 12, 7, 16, 10)))
+        call_command('przelicz_pierwsze_lekcje')
+        self.uczen.refresh_from_db()
+        self.assertEqual(self.uczen.pierwsza_lekcja, timezone.make_aware(datetime(2026, 12, 7, 15, 0)))
+        # drugie odpalenie nic nie zmienia
+        call_command('przelicz_pierwsze_lekcje')
+        self.uczen.refresh_from_db()
+        self.assertEqual(self.uczen.pierwsza_lekcja, timezone.make_aware(datetime(2026, 12, 7, 15, 0)))
 
 class HasloGramatykaTests(TestCase):
     def test_haslo_podobne_do_loginu_ma_dopelniacz(self):
