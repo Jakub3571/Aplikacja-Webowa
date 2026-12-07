@@ -389,6 +389,49 @@ def nauczyciel_wolny_o(nauczyciel, dzien, start_lekcji):
     return start_lekcji.strftime('%H:%M') in wolne_godziny_nauczyciela(nauczyciel, dzien)
 
 
+def _dane_dnia_bulk(nauczyciele, dzien, pomijaj_uczen_id=None):
+    """Dane dnia dla WIELU nauczycieli naraz — 4 zapytania zamiast ~3 na nauczyciela.
+    Zwraca {nauczyciel_id: (zakresy, przerwa, starty, zajete)} — dokładnie to samo,
+    co _zakresy_dnia + _przerwa_dnia + _lekcje_nauczyciela_dnia per nauczyciel."""
+    wynik = {}
+    ids = [n.id for n in nauczyciele]
+    if not ids:
+        return wynik
+    zakresy_map = {n.id: [] for n in nauczyciele}
+    for t in Dostepnosc.objects.filter(nauczyciel_id__in=ids, data_od__lte=dzien, data_do__gte=dzien).order_by('nauczyciel_id', 'godzina_od'):
+        z = zakresy_map[t.nauczyciel_id]
+        s = datetime.combine(dzien, t.godzina_od)
+        e = datetime.combine(dzien, t.godzina_do)
+        if z and s <= z[-1][1]:
+            z[-1] = (z[-1][0], max(z[-1][1], e))
+        else:
+            z.append((s, e))
+    przerwa_map = {n.id: (n.przerwa or 5) for n in nauczyciele}
+    for w in PrzerwaDnia.objects.filter(nauczyciel_id__in=ids, data=dzien):
+        if w.minuty:
+            przerwa_map[w.nauczyciel_id] = w.minuty
+    nazwa_to_n = {f'{n.imie} {n.nazwisko}'.strip().lower(): n for n in nauczyciele}
+    starty_map = {n.id: [] for n in nauczyciele}
+    zajete_map = {n.id: [] for n in nauczyciele}
+    for l in Lekcja.objects.select_related('uczen', 'przedmiot_karta').filter(data__date=dzien, odwolana=False):
+        # właściciel lekcji tak samo jak lekcja_jest_u_nauczyciela
+        if l.przedmiot_karta_id:
+            owner = (l.przedmiot_karta.korepetytor or '').strip().lower()
+        else:
+            owner = (l.uczen.korepetytor or '').strip().lower()
+        n = nazwa_to_n.get(owner)
+        if n is None:
+            continue
+        przerwa = przerwa_map[n.id]
+        st = timezone.localtime(l.data).replace(tzinfo=None)
+        starty_map[n.id].append(st)
+        if not (pomijaj_uczen_id and l.uczen_id == pomijaj_uczen_id):
+            zajete_map[n.id].append((st, st + timedelta(minutes=GODZINA_LEKCJI + przerwa)))
+    for n in nauczyciele:
+        wynik[n.id] = (zakresy_map[n.id], przerwa_map[n.id], starty_map[n.id], zajete_map[n.id])
+    return wynik
+
+
 def wolne_godziny_nauczyciela(nauczyciel, dzien, pomijaj_uczen_id=None):
     """Godziny startu lekcji pokazywane w FORMULARZU dodawania ucznia (i w AJAX) —
     RYTM dnia korepetytora: lekcja 60 min + przerwa TEGO DNIA, liczony od początku
@@ -1028,22 +1071,26 @@ def korepetytorzy_dane(request):
     korepetytorzy = []
     # tryb GODZINY: dla przedmiotu/poziomu/daty zwracamy dostępne godziny lekcji (z przerwami)
     tryb = request.GET.get('tryb', '')
+    nauczyciele_akt = list(Nauczyciel.objects.filter(aktywny=True).prefetch_related('przedmioty').order_by('nazwisko', 'imie'))
+    # dane dnia (dostępność, przerwy, lekcje) zbiorczo dla wszystkich K — 4 zapytania zamiast ~3 na K
+    bulk = _dane_dnia_bulk(nauczyciele_akt, dzien) if dzien else None
     if tryb == 'godziny' and dzien:
         # te same zasady co walidacja formularza (wolne_godziny_nauczyciela):
         # dostępność + kolizje z lekcjami + przerwy — lista nigdy nie „kłamie”
         godziny_wynik = []
-        for n in Nauczyciel.objects.filter(aktywny=True).prefetch_related('przedmioty').order_by('nazwisko', 'imie'):
+        for n in nauczyciele_akt:
             pasuje_przedmiot = any(
                 p.przedmiot == przedmiot and p.poziom in szukane_poziomy
                 for p in n.przedmioty.all()
             )
             if not pasuje_przedmiot:
                 continue
-            for godzina_txt in wolne_godziny_nauczyciela(n, dzien):
+            zakresy, przerwa, starty, zajete = bulk[n.id]
+            for godzina_txt in _wolne_z_danych(dzien, zakresy, przerwa, starty, zajete):
                 godziny_wynik.append({'godzina': godzina_txt, 'korepetytor': f'{n.imie} {n.nazwisko}'})
         godziny_wynik = sorted(godziny_wynik, key=lambda g: (g['godzina'], g['korepetytor']))
         return JsonResponse({'godziny': godziny_wynik})
-    for n in Nauczyciel.objects.filter(aktywny=True).prefetch_related('przedmioty').order_by('nazwisko', 'imie'):
+    for n in nauczyciele_akt:
         pasuje_przedmiot = any(
             p.przedmiot == przedmiot and p.poziom in szukane_poziomy
             for p in n.przedmioty.all()
@@ -1053,15 +1100,16 @@ def korepetytorzy_dane(request):
         if dzien and godzina:
             # lekcja (60 min) musi mieścić się w zakresie dostępności nauczyciela
             # i nie kolidować z lekcjami ani okienkiem przerwy po nich
-            start_lekcji = datetime.combine(dzien, godzina)
-            if not nauczyciel_wolny_o(n, dzien, start_lekcji):
+            zakresy, przerwa, starty, zajete = bulk[n.id]
+            wolne = _wolne_z_danych(dzien, zakresy, przerwa, starty, zajete)
+            if datetime.combine(dzien, godzina).strftime('%H:%M') not in wolne:
                 continue
         elif dzien:
             # sama data (bez godziny): tylko korepetytorzy, którzy tego dnia mają zaznaczone godziny
-            if not Dostepnosc.objects.filter(nauczyciel=n, data_od__lte=dzien, data_do__gte=dzien).exists():
+            if not bulk[n.id][0]:
                 continue
         korepetytorzy.append({'nazwa': f'{n.imie} {n.nazwisko}', 'id': n.id})
-    return JsonResponse({'korepetytorzy': korepetytorzy})    
+    return JsonResponse({'korepetytorzy': korepetytorzy})
 
 @login_required
 def uczniowie(request):

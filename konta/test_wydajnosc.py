@@ -61,6 +61,7 @@ class LekcjeWydajnoscTests(TestCase):
         self.user = Pracownik.objects.create_superuser('szef', 's@f.pl', 'Sup3rHaslo!')
         self.client.force_login(self.user)
         dzis = timezone.localdate()
+        self.dzis = dzis
         n = Nauczyciel.objects.create(
             imie='Anna', nazwisko='Kowalska', email='a@k.pl', aktywny=True, stawka=Decimal('90'))
         PrzedmiotNauczyciela.objects.create(
