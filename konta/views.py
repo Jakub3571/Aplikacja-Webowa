@@ -19,7 +19,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.db import transaction
 from django.utils.html import strip_tags
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.core.mail import EmailMessage, send_mail
 from django.http import HttpResponse, JsonResponse, request
 from django.shortcuts import get_object_or_404, redirect, render
@@ -780,9 +780,14 @@ def pulpit(request):
             .order_by('-data')[:50]
         )
         # uczniowie po odbytej lekcji (z feedbackiem) bez fanpage powyżej 48 h
+        aktywni_uczniowie = list(Uczen.objects.filter(zakonczona=False, zawieszona=False))
+        # ostatnia odbyta lekcja (z feedbackiem) per uczeń — 1 zapytanie zamiast per uczeń
+        ostatnia_odbyta_map = {}
+        for pl in _odbyte_z_feedbackiem(Lekcja.objects.filter(uczen_id__in=[u.id for u in aktywni_uczniowie])).order_by('-data'):
+            ostatnia_odbyta_map.setdefault(pl.uczen_id, pl)
         bez_fanpage_48h = []
-        for u in Uczen.objects.filter(zakonczona=False, zawieszona=False):
-            pl = _odbyte_z_feedbackiem(Lekcja.objects.filter(uczen=u)).order_by('-data').first()
+        for u in aktywni_uczniowie:
+            pl = ostatnia_odbyta_map.get(u.id)
             if pl and (teraz - pl.data) > timedelta(hours=48) and not u.na_fanpage:
                 bez_fanpage_48h.append({'uczen': u, 'lekcja': pl})
         # braki danych (telefon / e-mail puste lub „-”)
@@ -3084,22 +3089,63 @@ def lekcje(request):
         poprzedni_rok, poprzedni_miesiac = rok, miesiac - 1
     teraz = timezone.now()
     prog_24h = teraz - timedelta(hours=24)
+    # --- dane zbiorcze dla calej listy (stala liczba zapytan, bez N+1 per uczen) ---
+    ids_uczniow = [u.id for u in uczniowie_lista]
+    ostatnie_map = {}
+    for l in Lekcja.objects.filter(uczen_id__in=ids_uczniow, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data'):
+        ostatnie_map.setdefault(l.uczen_id, l)
+    przyszle_map = {}
+    for l in Lekcja.objects.filter(uczen_id__in=ids_uczniow, odwolana=False, data__gte=teraz).order_by('data'):
+        przyszle_map.setdefault(l.uczen_id, l)
+    oceny_map = {o.lekcja_id: o for o in OcenaLekcji.objects.filter(lekcja_id__in=[l.id for l in ostatnie_map.values()])}
+    naleznosci_map_l = naleznosci_bulk(uczniowie_lista, date.today())
+    salda_map_l = salda_z_naleznosci(uczniowie_lista, naleznosci_map_l)
+    # mapa korepetytorow (przedmiot, poziom) -> nazwy — 1 zestaw zapytan zamiast 2 na ucznia
+    aktywni_n = list(Nauczyciel.objects.filter(aktywny=True).prefetch_related('przedmioty'))
+    mapa_kn = {}
+    for n in aktywni_n:
+        for pk in n.przedmioty.all():
+            mapa_kn.setdefault((pk.przedmiot, pk.poziom), []).append(n)
+    for klucz_kn in mapa_kn:
+        mapa_kn[klucz_kn] = [
+            f'{n.imie} {n.nazwisko}'.strip()
+            for n in sorted(mapa_kn[klucz_kn], key=lambda n: (n.nazwisko, n.imie))
+        ]
+
+    def _etap_z_map(u):
+        ostatnia = ostatnie_map.get(u.id)
+        if ostatnia is None:
+            return 'nowy'
+        if ostatnia.odwolana:
+            return 'nowy' if u.id in przyszle_map else 'nie_odbyla'
+        ocena = oceny_map.get(ostatnia.id)
+        if ocena is None or ocena.odbyla_sie is None:
+            return 'do_potwierdzenia'
+        return 'odbyla' if ocena.odbyla_sie else 'nie_odbyla'
+
+    def _korep_z_mapy(przedmiot, poziom, aktualny=None):
+        poziom_n = MAPA_POZIOMOW_UCZEN_NA_NAUCZYCIEL.get(poziom, poziom)
+        nazwy = list(mapa_kn.get((przedmiot, poziom_n), [])) if przedmiot else []
+        if aktualny and aktualny not in nazwy:
+            nazwy.insert(0, aktualny)
+        return nazwy
+
     sekcje = {'nowi': [], 'do_potwierdzenia': [], 'odbyla': [], 'nie_odbyla': []}
     for u in uczniowie_lista:
-        etap = _etap_ucznia(u)
+        etap = _etap_z_map(u)
         if etap == 'nowy':
-            # „1. lekcja" = najwcześniejszy termin z: pierwsza_lekcja ucznia i jego przyszłe lekcje (też 2. przedmiot)
+            # „1. lekcja” = najwcześniejszy termin z: pierwsza_lekcja ucznia i jego przyszłe lekcje (też 2. przedmiot)
             ref = timezone.localtime(u.pierwsza_lekcja) if u.pierwsza_lekcja else None
-            przyszla = Lekcja.objects.filter(uczen=u, odwolana=False, data__gte=teraz).order_by('data').first()
+            przyszla = przyszle_map.get(u.id)
             if przyszla is not None:
                 d_przyszla = timezone.localtime(przyszla.data)
                 if ref is None or d_przyszla < ref:
                     ref = d_przyszla
             wiersz = {'uczen': u, 'lekcja': None, 'lekcja_data': ref, 'ocena': None, 'czerwony': False, 'odwolana': False}
         else:
-            # najnowsza lekcja ogółem (ta sama, z której liczy _etap_ucznia)
-            lekcja = Lekcja.objects.filter(uczen=u, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
-            ocena = OcenaLekcji.objects.filter(lekcja=lekcja).first() if lekcja else None
+            # najnowsza lekcja ogółem (ta sama, z której liczy etap)
+            lekcja = ostatnie_map.get(u.id)
+            ocena = oceny_map.get(lekcja.id) if lekcja else None
             ref = timezone.localtime(lekcja.data) if lekcja else None
             czerwony = bool(
                 etap == 'odbyla' and ocena and ref and ref < prog_24h
@@ -3110,14 +3156,14 @@ def lekcje(request):
                 'odwolana': bool(lekcja and lekcja.odwolana),
             }
             # „opłacona” zaznacza się sama, gdy saldo ucznia = 0 (jedno źródło prawdy: saldo)
-            saldo_u = saldo_ucznia(u, date.today())
+            saldo_u = salda_map_l[u.id]
             wiersz['checkboxy'] = [
                 ('wrazenia_zebrane', 'zebrane wrażenia od rodzica', ocena.wrazenia_zebrane if ocena else False),
                 ('oplacona', 'opłacona (auto, gdy saldo = 0)', (ocena.oplacona or saldo_u <= 0) if ocena else False),
                 ('kolejna_umowiona', 'umówiona kolejna lekcja / stały termin', ocena.kolejna_umowiona if ocena else False),
                 ('na_fanpage', 'przerzucony na fanpage (tylko szef)', bool((ocena.na_fanpage if ocena else False) or u.na_fanpage)),
             ] if ocena else []
-        wiersz['korepetytorzy'] = _korepetytorzy_dla_przedmiotu(u.przedmiot, u.poziom, u.korepetytor)
+        wiersz['korepetytorzy'] = _korep_z_mapy(u.przedmiot, u.poziom, u.korepetytor)
         if ref and (ref.year, ref.month) == (rok, miesiac):
             sekcje[{'nowy': 'nowi'}.get(etap, etap)].append(wiersz)
     for klucz in sekcje:
@@ -3129,12 +3175,9 @@ def lekcje(request):
         u.liczba_lekcji = liczba_lekcji.get(u.id, 0)
     korepetytorzy_aktywni = [
         f'{n.imie} {n.nazwisko}'.strip()
-        for n in Nauczyciel.objects.filter(aktywny=True).order_by('nazwisko', 'imie')
+        for n in sorted(aktywni_n, key=lambda n: (n.nazwisko, n.imie))
     ]
-    nauczyciele_map = {
-        f'{n.imie} {n.nazwisko}'.strip(): n.id
-        for n in Nauczyciel.objects.filter(aktywny=True)
-    }
+    nauczyciele_map = {f'{n.imie} {n.nazwisko}'.strip(): n.id for n in aktywni_n}
     return render(request, 'konta/lekcje.html', {
         'uczniowie': uczniowie_lista,
         'fraza': (request.GET.get('szukaj') or '').strip(),
@@ -5040,7 +5083,7 @@ def baza_uczniow(request):
         p.update(zmiany)
         return '?' + urlencode({k: v for k, v in p.items() if v != ''})
 
-    uczniowie_lista = list(Uczen.objects.filter(zakonczona=False).select_related('umowil'))
+    uczniowie_lista = list(Uczen.objects.filter(zakonczona=False).select_related('umowil').prefetch_related('przedmioty_ucznia'))
     if szukaj:
         fraza = szukaj.lower()
         uczniowie_lista = [
@@ -5094,15 +5137,26 @@ def baza_uczniow(request):
     setterzy = Pracownik.objects.filter(umowieni_uczniowie__isnull=False).distinct().order_by(
         'last_name', 'first_name', 'username'
     )
+    setterzy = list(setterzy)
+    ids_setterow = [p.id for p in setterzy]
+    umowieni_map = {
+        w['umowil_id']: w['c']
+        for w in Uczen.objects.filter(umowil_id__in=ids_setterow, dodano__year=rok, dodano__month=miesiac)
+        .values('umowil_id').annotate(c=Count('id'))
+    }
+    # „odbyte” liczymy tak samo jak w rozliczeniach — tylko z feedbackiem korepetytora
+    odbyte_map = {
+        w['uczen__umowil_id']: w['c']
+        for w in _odbyte_z_feedbackiem(Lekcja.objects.filter(
+            uczen__umowil_id__in=ids_setterow, data__year=rok, data__month=miesiac
+        )).values('uczen__umowil_id').annotate(c=Count('id'))
+    }
     statystyki = []
     for p in setterzy:
         statystyki.append({
             'nazwa': (p.get_full_name() or p.username).strip(),
-            'umowieni': Uczen.objects.filter(umowil=p, dodano__year=rok, dodano__month=miesiac).count(),
-            # „odbyte” liczymy tak samo jak w rozliczeniach — tylko z feedbackiem korepetytora
-            'odbyte': _odbyte_z_feedbackiem(Lekcja.objects.filter(
-                uczen__umowil=p, data__year=rok, data__month=miesiac
-            )).count(),
+            'umowieni': umowieni_map.get(p.id, 0),
+            'odbyte': odbyte_map.get(p.id, 0),
         })
 
     return render(request, 'konta/baza_uczniow.html', {

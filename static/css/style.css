@@ -968,17 +968,24 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
   .wiersz-przedmiotu > * { max-width: 100%; min-width: 0; }
 }
 
-/* r8c: telefony (do 640px) — wszystko mieści się na pionowym ekranie, nic nie jest ucięte */
+/* r9b: telefony (do 640px) — kafelki i karty płynnie dopasowują się do szerokości ekranu */
 @media (max-width: 640px) {
   html, body { max-width: 100vw; overflow-x: hidden; }
-  .panel-tresc, .opakowanie, .karta, .uczniowie-uklad, .platnosci-uklad, .pulpit-uklad { max-width: 100%; }
-  .karta { overflow-x: hidden; padding: 1rem; }
-  .panel-tresc { overflow-wrap: anywhere; }
-  .panel-tresc * { min-width: 0; }
-  .tabela { min-width: 0; }  /* tabela ściska się do ekranu zamiast min-width 34rem */
-  .tabela th, .tabela td { overflow-wrap: anywhere; }
-  .tabela-wrapper { overflow-x: auto; max-width: 100%; }  /* jak się nie zmieści — scroll tylko WEWNĄTRZ tabeli */
+  .panel-tresc, .opakowanie { width: 100%; max-width: 100%; }
+  .karta { width: 100%; max-width: 100%; padding: 1rem; overflow-x: hidden; }
+  .uczniowie-uklad, .platnosci-uklad, .pulpit-uklad, .kalendarz-uklad { display: grid; grid-template-columns: 1fr; }
+  /* łamie TYLKO długie bezspacyjne ciągi (linki, maile) — normalny tekst nie będzie literowany */
+  .panel-tresc { overflow-wrap: break-word; }
   img, video { max-width: 100%; height: auto; }
   .formularz input, .formularz select, .formularz textarea { width: 100%; max-width: 100%; }
   button[type="submit"] { width: 100%; max-width: 100%; white-space: normal; }
+  /* tabele NIE ściskamy (bez „jedna litera pod drugą”) — przewijają się tylko WEWNĄTRZ tabeli */
+  .tabela-wrapper { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .tabela { min-width: 34rem; }
+  .tabela th, .tabela td { overflow-wrap: break-word; }
+  /* kafelki (godziny itp.) — kolumny możliwie wąskie, żeby zmieścić ich jak najwięcej w rzędzie */
+  .kafelki-godzin { grid-template-columns: repeat(auto-fill, minmax(3.6rem, 1fr)); }
+  /* wiersze flex (dni tygodnia, zakresy, przedmioty) — zawijają się zamiast ściskać do zera */
+  .dzien-wiersz, .zakres-pola, .wiersz-przedmiotu { flex-wrap: wrap; }
+  .dzien-wiersz > *, .zakres-pola > *, .wiersz-przedmiotu > * { min-width: 0; max-width: 100%; }
 }

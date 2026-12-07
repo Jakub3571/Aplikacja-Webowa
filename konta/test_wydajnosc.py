@@ -10,9 +10,9 @@ from django.utils import timezone
 
 from decimal import Decimal
 
-from konta.models import (Dostepnosc, Lekcja, Nauczyciel, Pracownik,
-                          PrzedmiotNauczyciela, UstawieniaPlatnosci, Uczen,
-                          Wplata)
+from konta.models import (Dostepnosc, Lekcja, Nauczyciel, OcenaLekcji,
+                          Pracownik, PrzedmiotNauczyciela,
+                          UstawieniaPlatnosci, Uczen, Wplata)
 
 
 class WydajnoscTests(TestCase):
@@ -50,6 +50,49 @@ class WydajnoscTests(TestCase):
     def test_uczniowie_strona_ma_malo_zapytan(self):
         with CaptureQueriesContext(connection) as ctx:
             r = self.client.get('/uczniowie/')
+        self.assertEqual(r.status_code, 200)
+        self.assertLess(len(ctx.captured_queries), 60)
+
+
+class LekcjeWydajnoscTests(TestCase):
+    """Umowieni (/lekcje/) przy wielu uczniach (r9): stala liczba zapytan, bez N+1 per uczen."""
+
+    def setUp(self):
+        self.user = Pracownik.objects.create_superuser('szef', 's@f.pl', 'Sup3rHaslo!')
+        self.client.force_login(self.user)
+        dzis = timezone.localdate()
+        n = Nauczyciel.objects.create(
+            imie='Anna', nazwisko='Kowalska', email='a@k.pl', aktywny=True, stawka=Decimal('90'))
+        PrzedmiotNauczyciela.objects.create(
+            nauczyciel=n, przedmiot='matematyka', poziom='podstawowka', stawka=Decimal('90'))
+        for i in range(40):
+            u = Uczen.objects.create(
+                pierwsza_lekcja=timezone.make_aware(datetime.combine(dzis - timedelta(days=30), time(16, 0))),
+                przedmiot='matematyka', poziom='podstawowka', szkola='',
+                imie_ucznia='U%d' % i, nazwisko_rodzica='N%d' % i, rodzic='R%d' % i,
+                telefon_glowny='600111222', email_glowny='u%d@f.pl' % i, telefon_dodatkowy='',
+                korepetytor='Anna Kowalska', kto_umowil='szef',
+            )
+            UstawieniaPlatnosci.objects.create(
+                uczen=u, rodzaj='po_lekcji', cena_lekcji=Decimal('90'),
+                cena_dodatkowej=Decimal('90'), termin_dzien=10,
+            )
+            for d in range(5):
+                l = Lekcja.objects.create(
+                    uczen=u, stawka=Decimal('90'),
+                    data=timezone.make_aware(datetime.combine(dzis - timedelta(days=20 + d), time(10, 0))),
+                )
+                OcenaLekcji.objects.create(
+                    lekcja=l, odbyla_sie=True, temat='ulamki', skupienie=4, zadanie_domowe='-')
+            Lekcja.objects.create(
+                uczen=u, stawka=Decimal('90'),
+                data=timezone.make_aware(datetime.combine(dzis + timedelta(days=1), time(15, 0))),
+            )
+            Wplata.objects.create(uczen=u, kwota=Decimal('100'), data_wplywu=dzis)
+
+    def test_lekcje_strona_ma_malo_zapytan(self):
+        with CaptureQueriesContext(connection) as ctx:
+            r = self.client.get('/lekcje/')
         self.assertEqual(r.status_code, 200)
         self.assertLess(len(ctx.captured_queries), 60)
 
