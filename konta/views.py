@@ -101,7 +101,7 @@ def _tel_norm(t):
     return re.sub(r'[^0-9+]', '', t or '')
 
 
-PROG_STAWKI = 500      # stawka K powyżej tego (zł) = prośba o potwierdzenie
+PROG_STAWKI = 100      # stawka K powyżej tego (zł) = prośba o potwierdzenie
 PROG_KWOTY = 10000     # kwota okresu / reszta miesiąca powyżej tego (zł) = potwierdzenie
 PROG_WPLATY = 1000     # wpłata powyżej tego (zł) = potwierdzenie
 
@@ -2351,14 +2351,14 @@ def _prosi_o_koordynatora(request, nauczyciel, dzien_data, akcja_txt, lekcje_txt
     if lekcje_txt:
         tresc += f' Zajęcia w zakresie: {lekcje_txt}.'
     dane = dane or {}
-    # blokada podwójnego kliknięcia: to samo zgłoszenie (akcja + lekcja) od tego samego
-    # korepetytora w ciągu 5 min i nadal aktywne = dubel → nie zapisujemy drugi raz
+    # blokada dubla: identyczne zgłoszenie (akcja + lekcja + treść) od tego samego
+    # korepetytora, nadal aktywne (niezrealizowane) = dubel → nie zapisujemy drugi raz,
+    # bez limitu czasu (do „zrealizowane” przez koordynatora)
     if dane.get('lekcja_id'):
         dubel = Zgloszenie.objects.filter(
             autor=request.user, zrealizowane=False,
             dane__akcja=dane.get('akcja'), dane__lekcja_id=dane.get('lekcja_id'),
             tresc=tresc,
-            utworzone__gte=timezone.now() - timedelta(minutes=5),
         ).exists()
         if dubel:
             return JsonResponse({
@@ -3094,9 +3094,9 @@ def lekcje(request):
             )
         ]
     elif czy_szef(request.user) or czy_koordynator(request.user):
-        uczniowie_lista = list(Uczen.objects.filter(zakonczona=False, zawieszona=False))
+        uczniowie_lista = list(Uczen.objects.filter(zakonczona=False, zawieszona=False).prefetch_related('przedmioty_ucznia'))
     else:
-        uczniowie_lista = list(Uczen.objects.filter(umowil=request.user, zakonczona=False, zawieszona=False))
+        uczniowie_lista = list(Uczen.objects.filter(umowil=request.user, zakonczona=False, zawieszona=False).prefetch_related('przedmioty_ucznia'))
     fraza = (request.GET.get('szukaj') or '').strip().lower()
     if fraza:
         uczniowie_lista = [

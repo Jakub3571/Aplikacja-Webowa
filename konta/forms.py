@@ -526,7 +526,7 @@ class FormularzUzytkownika(forms.ModelForm):
                     raise forms.ValidationError(
                         f'Stawka dla {w["przedmiot"]} ({w["poziom"]}) musi być liczbą większą od 0.'
                     )
-                if stawka > 500 and 'potwierdzam_stawka' not in self.data:
+                if stawka > 100 and 'potwierdzam_stawka' not in self.data:
                     raise forms.ValidationError(
                         f'Stawka {stawka} zł dla {w["przedmiot"]} wygląda na pomyłkę — zaznacz „Na pewno tyle” i zapisz ponownie.'
                     )
