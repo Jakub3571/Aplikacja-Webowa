@@ -4150,12 +4150,13 @@ def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
         korepetytor = uczen.korepetytor
         link_meet = uczen.link_meet
         pierwsza = timezone.localtime(uczen.pierwsza_lekcja)
+    # UWAGA (polecenie szefa): w mailu do rodzica NIE podajemy korepetytora ani osoby
+    # umawiającej — zajęcia często prowadzi kto inny niż ten, kto umawia
     tresc = (
         'Dzień dobry,\n\n'
         'Dziękuję za umówienie się na korepetycje 😊\n\n'
         f'Przedmiot: {przedmiot}\n'
         f'Poziom: {poziom}\n'
-        f'Korepetytor: {korepetytor}\n'
         f'Pierwsza lekcja: {pierwsza:%d.%m.%Y o godz. %H:%M}\n'
     )
     if link_meet:
@@ -4164,7 +4165,7 @@ def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
         tresc += '\nLink do zajęć online otrzymacie osobno, gdy będzie dostępny.\n'
     tresc += (
         '\nW razie pytań proszę o wiadomość na messengerze.\n\n'
-        f'Pozdrawiam,\n{uczen.kto_umowil}\n'
+        'Pozdrawiamy,\nZespół Nowoczesne Korepetycje\n'
     )
     from django.utils.html import escape
     if link_meet:
@@ -4176,11 +4177,10 @@ def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
         '<p>Dziękuję za umówienie się na korepetycje 😊</p>'
         f'<p><strong>Przedmiot: {escape(przedmiot)}</strong><br>'
         f'<strong>Poziom: {escape(poziom)}</strong><br>'
-        f'<strong>Korepetytor: {escape(korepetytor)}</strong><br>'
         f'<strong>Pierwsza lekcja: {pierwsza:%d.%m.%Y o godz. %H:%M}</strong></p>'
         + link_html
         + '<p>W razie pytań proszę o wiadomość na messengerze.</p>'
-        + f'<p>Pozdrawiam,<br>{escape(uczen.kto_umowil)}</p>'
+        + '<p>Pozdrawiamy,<br>Zespół Nowoczesne Korepetycje</p>'
     )
     tworca_email = getattr(uczen.umowil, 'email', '') or ''
     try:

@@ -221,6 +221,11 @@ class DodawanieUczniaTests(TestCaseZamrozonaData):
         self.assertIn('Pierwsza lekcja: 05.10.2026 o godz. 16:00', tresc)
         self.assertIn('messengerze', tresc)
         self.assertNotIn('matematyka', tresc)
+        # r14 (polecenie szefa): w mailu do rodzica nie ma korepetytora ani osoby umawiającej
+        self.assertNotIn('Korepetytor', tresc)
+        self.assertNotIn('Jan Kowalski', tresc)
+        self.assertNotIn('Pozdrawiam,\ntest', tresc)
+        self.assertIn('Zespół Nowoczesne Korepetycje', tresc)
     def test_korepetytor_filtruje_się_po_przedmiocie(self):
         inny = Nauczyciel.objects.create(
             imie='Anna', nazwisko='Nowak', email='anna@n.pl',
