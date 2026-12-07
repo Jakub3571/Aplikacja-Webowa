@@ -72,6 +72,7 @@ class Command(BaseCommand):
         from konta.models import Uczen
         nazwa, opis = nazwa_i_opis(plik, Uczen.objects.count())
         tmp_gz = plik.with_name(plik.name + '.drive.gz')
+        media = None
         try:
             with open(plik, 'rb') as f_in, gzip.open(tmp_gz, 'wb', compresslevel=9) as f_out:
                 shutil.copyfileobj(f_in, f_out)
@@ -109,5 +110,13 @@ class Command(BaseCommand):
                 f.write(f'{date.today()} | backup_drive | {e}\n')
             self.stdout.write(f'BLAD DRIVE: {e}')
         finally:
-            if tmp_gz.exists():
-                tmp_gz.unlink(missing_ok=True)
+            if media is not None:
+                try:
+                    media.close()  # zamykamy uchwyt PRZED usunięciem (Windows blokuje otwarty plik)
+                except Exception:
+                    pass
+            try:
+                if tmp_gz.exists():
+                    tmp_gz.unlink(missing_ok=True)
+            except OSError:
+                pass  # Windows: plik jeszcze gdzieś otwarty — temp i tak zniknie
