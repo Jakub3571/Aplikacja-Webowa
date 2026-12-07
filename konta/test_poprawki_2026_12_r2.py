@@ -121,7 +121,7 @@ class OcenaLekcjiPoZakonczeniuTests(Runda2Bazowa):
         uczen = _uczen()
         lekcja = Lekcja.objects.create(uczen=uczen, data=timezone.now() - timedelta(hours=2))
         self.client.force_login(self.tutor)
-        r = self.client.post(f'/lekcja/{lekcja.id}/ocena/', {'odbyla_sie': 'tak', 'temat': 'ułamki', 'skupienie': '5', 'zadanie_domowe': '-'})
+        r = self.client.post(f'/lekcja/{lekcja.id}/ocena/', {'odbyla_sie': 'tak', 'temat': 'ułamki', 'skupienie': '5', 'zadanie_domowe': '-', 'dobrze_poszlo': '-', 'nie_poszlo': '-'})
         self.assertEqual(r.status_code, 302)
         self.assertTrue(OcenaLekcji.objects.filter(lekcja=lekcja, odbyla_sie=True).exists())
 
