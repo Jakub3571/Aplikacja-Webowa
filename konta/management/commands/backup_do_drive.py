@@ -111,10 +111,13 @@ class Command(BaseCommand):
             self.stdout.write(f'BLAD DRIVE: {e}')
         finally:
             if media is not None:
-                try:
-                    media.close()  # zamykamy uchwyt PRZED usunięciem (Windows blokuje otwarty plik)
-                except Exception:
-                    pass
+                fd = getattr(media, '_fd', None)
+                if fd is not None:
+                    try:
+                        fd.close()  # MediaFileUpload nie ma close() — zamykamy uchwyt sami (Windows blokuje otwarty plik przy unlink)
+                    except Exception:
+                        pass
+                    media._fd = None
             try:
                 if tmp_gz.exists():
                     tmp_gz.unlink(missing_ok=True)

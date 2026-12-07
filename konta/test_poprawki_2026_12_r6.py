@@ -257,6 +257,8 @@ class BackupDoDriveTests(TestCase):
                     mock_build.return_value = service
                     call_command('backup_do_drive')
                     self.assertEqual(files.create.call_count, 1)
+                    media_obj = files.create.call_args.kwargs['media_body']
+                    self.assertTrue(media_obj._fd is None or media_obj._fd.closed)  # uchwyt zamknięty (Windows: unlink)
                     cialo = files.create.call_args.kwargs['body']
                     self.assertEqual(cialo['name'], 'backup_2026-12-06_niedziela.sqlite3.gz')
                     self.assertIn('2026-12-06 (niedziela)', cialo['description'])
@@ -295,6 +297,8 @@ class BackupDoDriveTests(TestCase):
                     mock_usr.assert_called_once()
                     self.assertEqual(files.create.call_count, 1)
                     self.assertEqual(files.create.call_args.kwargs['body']['parents'], ['FOLDER123'])
+                    media_obj = files.create.call_args.kwargs['media_body']
+                    self.assertTrue(media_obj._fd is None or media_obj._fd.closed)  # uchwyt zamknięty (Windows: unlink)
 
     def test_bez_konfiguracji_pomija_i_loguje(self):
         with tempfile.TemporaryDirectory() as t:
