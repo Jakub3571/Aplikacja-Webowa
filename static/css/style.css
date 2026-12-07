@@ -943,7 +943,7 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
 @media (max-width: 900px) {
   .przycisk-menu-mobilne {
     display: inline-flex; align-items: center;
-    position: fixed; left: 1rem; bottom: 1rem; z-index: 1000; margin: 0;
+    position: fixed; left: 0.6rem; top: 0.5rem; z-index: 1000; margin: 0;
     background: var(--pasek-niebieski); color: #fff; border: none; border-radius: 6px;
     padding: 0.45rem 0.8rem; font-weight: 700; font-size: 0.95rem; cursor: pointer;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);

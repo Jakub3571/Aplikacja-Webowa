@@ -15,10 +15,9 @@ def _css():
 
 
 class MenuStickyMobileTests(TestCase):
-    def test_bok_lewy_sticky_w_mobile(self):
+    def test_przycisk_menu_fixed_lewy_gora(self):
         css = _css()
-        self.assertIn('position: sticky; top: 0;', css)
-        self.assertIn('.bok-lewy {', css)
+        self.assertIn('position: fixed; left: 0.6rem; top: 0.5rem; z-index: 1000; margin: 0;', css)
 
     def test_przycisk_hamburger_ukryty_w_mobile(self):
         css = _css()
