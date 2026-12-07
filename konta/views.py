@@ -2783,7 +2783,7 @@ def lekcje(request):
         try:
             uczen = Uczen.objects.get(pk=request.POST.get('uczen_id'))
         except (Uczen.DoesNotExist, ValueError, TypeError):
-            messages.error(request, 'Wybierz ucznia z listy — uczeń z Archiwum nie może dostać nowej lekcji.')
+            messages.error(request, 'Wybierz ucznia z listy.')
             return redirect('lekcje')
         if uczen.zakonczona:
             messages.error(request, f'Uczeń {uczen.imie_ucznia} {uczen.nazwisko_rodzica} jest w Archiwum — nie można mu dodawać lekcji.')
@@ -2864,8 +2864,12 @@ def lekcje(request):
             # jeśli korepetytor już odpowiedział — przycisk settera nic nie zmienia
                         # lekcja jeszcze trwa — setter nie może jej potwierdzić przed końcem
             if timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI) > timezone.now():
-                koniec_lekcji = timezone.localtime(lekcja.data) + timedelta(minutes=GODZINA_LEKCJI)
-                messages.error(request, f'Lekcja {timezone.localtime(lekcja.data):%d.%m.%Y %H:%M} jeszcze trwa — można ją potwierdzić dopiero po zakończeniu (ok. {koniec_lekcji:%H:%M}).')
+                start_l = timezone.localtime(lekcja.data)
+                koniec_lekcji = start_l + timedelta(minutes=GODZINA_LEKCJI)
+                if start_l > timezone.now():
+                    messages.error(request, f'Lekcja jeszcze się nie odbyła (start: {start_l:%d.%m.%Y %H:%M}) — można ją potwierdzić dopiero po zakończeniu.')
+                else:
+                    messages.error(request, f'Lekcja {start_l:%d.%m.%Y %H:%M} jeszcze trwa — można ją potwierdzić dopiero po zakończeniu (ok. {koniec_lekcji:%H:%M}).')
                 return redirect('lekcje')
             istniejaca = OcenaLekcji.objects.filter(lekcja=lekcja).first()
             if (istniejaca and istniejaca.odbyla_sie is not None
@@ -2919,7 +2923,7 @@ def lekcje(request):
                 try:
                     uczen = Uczen.objects.get(pk=request.POST.get('uczen_id'))
                 except (Uczen.DoesNotExist, ValueError, TypeError):
-                    messages.error(request, 'Wybierz ucznia z listy aktywnych uczniów.')
+                    messages.error(request, 'Wybierz ucznia z listy.')
                     return redirect('lekcje')
                 lekcja_stara = None
             else:
@@ -4364,8 +4368,12 @@ def ocena_lekcji(request, lekcja_id):
                 bledy.append('Wybierz skupienie od 1 do 5.')
             elif skupienie < 4 and not skupienie_wyjasnienie:
                 bledy.append('Przy skupieniu poniżej 4 wpisz, co dokładnie się działo.')
+            if not dobrze:
+                bledy.append('Wpisz, co dobrze poszło (lub „-”, jeśli nic).')
+            if not zle:
+                bledy.append('Wpisz, co poszło nie tak (lub „-”, jeśli nic).')
             if not zadanie:
-                zadanie = '-'
+                bledy.append('Wpisz zadanie domowe (lub „-”, jeśli nie było).')
             if not bledy:
                 dane = {
                     'odbyla_sie': True, 'powod_nieodbycia': '',

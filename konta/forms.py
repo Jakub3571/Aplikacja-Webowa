@@ -253,6 +253,10 @@ class FormularzUcznia(forms.ModelForm):
             wyslane = self.data.get('uczen_imie_nazwisko') if self.data is not None else None
             if wyslane is not None and not wyslane.strip():
                 raise forms.ValidationError('Imię ucznia jest wymagane — nie można zostawić pustego pola.')
+            # osobne pola (stary formularz edycji): puste „imię” = wyraźny błąd „Wpisz imię ucznia”
+            imie_osobno = self.data.get('imie_ucznia') if self.data is not None else None
+            if imie_osobno is not None and not imie_osobno.strip():
+                raise forms.ValidationError('Wpisz imię ucznia — nie można zostawić pustego pola.')
             dane['imie_ucznia'] = dane.get('imie_ucznia') or self.instance.imie_ucznia
             dane['nazwisko_rodzica'] = dane.get('nazwisko_rodzica') or self.instance.nazwisko_rodzica
         if not dane.get('imie_ucznia'):

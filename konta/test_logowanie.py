@@ -2026,7 +2026,8 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         self.assertIn('2026-11-23', daty)
         self.assertIn('2026-11-30', daty)
         self.assertNotIn('2027-07-05', daty)   # poza okresem „rok” (do 30.06.2027)
-        self.assertEqual(len(daty), 34)        # wszystkie poniedziałki 09.11.2026–28.06.2027
+        # wszystkie poniedziałki 09.11.2026–28.06.2027; 33 gdy dziś poniedziałek i godz. 11:00 już minęła
+        self.assertIn(len(daty), (33, 34))
         godziny = {timezone.localtime(l.data).strftime('%H:%M') for l in lekcje}
         self.assertEqual(godziny, {'11:00'})
 

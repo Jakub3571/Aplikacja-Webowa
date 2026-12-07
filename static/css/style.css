@@ -46,6 +46,7 @@ body {
 .opakowanie .karta { margin-top: 1rem; }
 
 @media (max-width: 640px) {
+  *, *::before, *::after { box-sizing: border-box; }
   .opakowanie { width: 100%; padding: 0.5rem; }
   .karta { padding: 1.25rem; }
   .karta h2 { font-size: 1.15rem; }
@@ -59,6 +60,9 @@ body {
   .cb { font-size: 1.15rem; padding: 0.25rem 0.5rem; }
   button[type="submit"] { max-width: 100%; white-space: normal; }
   .karta form button[type="submit"] { width: 100%; }
+  .formularz input, .formularz select, .formularz textarea { max-width: 100%; }
+  .wiersz-przedmiotu { flex-wrap: wrap; }
+  .wiersz-przedmiotu > * { max-width: 100%; min-width: 0; }
 }
 
 .karta {

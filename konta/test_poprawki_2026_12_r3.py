@@ -208,7 +208,7 @@ class OcenaLekcjiOdwolanePrzyszleTests(_BazaR3):
     def _dane_tak(self):
         return {
             'odbyla_sie': 'tak', 'temat': 'Temat', 'skupienie': '5',
-            'dobrze_poszlo': '', 'nie_poszlo': '', 'zadanie_domowe': '-',
+            'dobrze_poszlo': '-', 'nie_poszlo': '-', 'zadanie_domowe': '-',
         }
 
     def test_odwolana_lekcja_blokuje_formularz_takze_dla_szefa(self):

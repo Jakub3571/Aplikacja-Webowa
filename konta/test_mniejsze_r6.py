@@ -151,14 +151,19 @@ class OcenaLekcjiKomunikatyTests(BazaM):
         r = self.client.get(f'/lekcja/{self.lekcja.id}/ocena/', follow=True)
         self.assertContains(r, 'jeszcze się nie zaczęła')
 
-    def test_zadanie_domowe_moze_byc_puste(self):
+    def test_pola_tekstu_w_formularzu_wymagaja_kreski(self):
         lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.now() - timedelta(hours=2))
         self.client.force_login(self.tutor)
         r = self.client.post(f'/lekcja/{lekcja.id}/ocena/', {
             'odbyla_sie': 'tak', 'temat': 'Ułamki', 'skupienie': '5',
             'skupienie_wyjasnienie': '', 'dobrze_poszlo': '', 'nie_poszlo': '', 'zadanie_domowe': '',
         }, follow=True)
-        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'co dobrze poszło')
+        self.assertFalse(OcenaLekcji.objects.filter(lekcja=lekcja).exists())
+        r = self.client.post(f'/lekcja/{lekcja.id}/ocena/', {
+            'odbyla_sie': 'tak', 'temat': 'Ułamki', 'skupienie': '5',
+            'skupienie_wyjasnienie': '', 'dobrze_poszlo': '-', 'nie_poszlo': '-', 'zadanie_domowe': '-',
+        }, follow=True)
         ocena = OcenaLekcji.objects.get(lekcja=lekcja)
         self.assertTrue(ocena.odbyla_sie)
         self.assertEqual(ocena.zadanie_domowe, '-')
@@ -184,6 +189,33 @@ class AkcjeKalendarzaTests(BazaM):
         self.assertIn('formularz po lekcji', r.json()['blad'])
         stara.refresh_from_db()
         self.assertFalse(stara.odwolana)
+
+    def test_dodaj_lekcje_nieistniejacy_uczen_pisze_wybierz_ucznia(self):
+        self.client.force_login(self.tutor)
+        r = self.client.post('/lekcje/', {'szybka_lekcja': '1', 'uczen_id': '999999', 'data': '2026-12-08', 'godzina': '15:00'}, follow=True)
+        self.assertContains(r, 'Wybierz ucznia z listy')
+        self.assertNotContains(r, 'Archiwum')
+
+    def test_setter_odbyla_przyszla_lekcja_pisze_nie_odbyla_sie(self):
+        przyszla = Lekcja.objects.create(uczen=self.uczen, data=timezone.now() + timedelta(hours=3))
+        self.client.force_login(self.szef)
+        r = self.client.post('/lekcje/', {'akcja': 'setter_odbyla', 'lekcja_id': przyszla.id}, follow=True)
+        self.assertContains(r, 'jeszcze się nie odbyła')
+
+    def test_puste_imie_osobnym_polem_w_edycji_da_blad(self):
+        self.client.force_login(self.szef)
+        r = self.client.post(f'/uczniowie/{self.uczen.id}/edytuj/', {
+            'wersja_edycji': str(self.uczen.wersja_edycji),
+            'imie_ucznia': '', 'nazwisko_rodzica': 'Nowak',
+            'przedmiot': 'matematyka', 'poziom': 'podstawowka',
+            'rodzic': 'Ewa Nowak', 'szkola': 'SP 1', 'telefon_glowny': '600111222', 'email_glowny': 'e@f.pl',
+            'telefon_dodatkowy': '', 'email_dodatkowy': '', 'korepetytor': 'Anna Kowalska',
+            'notatka_od_rodzica': '',
+        }, follow=True)
+        self.assertContains(r, 'Wpisz imię ucznia')
+        self.uczen.refresh_from_db()
+        self.assertEqual(self.uczen.imie_ucznia, 'Kasia')
+        self.assertEqual(self.uczen.nazwisko_rodzica, 'Nowak')
 
     def test_dodaj_lekcje_bez_ucznia_pisze_komunikat(self):
         self.client.force_login(self.tutor)

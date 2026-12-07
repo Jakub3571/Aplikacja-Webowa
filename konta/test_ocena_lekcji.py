@@ -58,7 +58,7 @@ class FormularzPoLekcjiTests(Etap1SetUp):
         r = self._post(self.client, {
             'odbyla_sie': 'tak', 'temat': 'Ułamki dziesiętne',
             'skupienie': '5', 'dobrze_poszlo': 'szybko złapała',
-            'nie_poszlo': '', 'zadanie_domowe': 'zadania 1-3 str. 42',
+            'nie_poszlo': '-', 'zadanie_domowe': 'zadania 1-3 str. 42',
         })
         self.assertEqual(r.status_code, 200)
         ocena = OcenaLekcji.objects.get(lekcja=self.lekcja)
@@ -93,11 +93,13 @@ class FormularzPoLekcjiTests(Etap1SetUp):
     def test_skupienie_ponizej_4_wymaga_wyjasnienia(self):
         self.client.force_login(self.konto_jan)
         r = self._post(self.client, {
+            'dobrze_poszlo': '-', 'nie_poszlo': '-',
             'odbyla_sie': 'tak', 'temat': 'x', 'skupienie': '3', 'zadanie_domowe': '-',
         })
         self.assertContains(r, 'co dokładnie się działo')
         self.assertFalse(OcenaLekcji.objects.filter(lekcja=self.lekcja).exists())
         r = self._post(self.client, {
+            'dobrze_poszlo': '-', 'nie_poszlo': '-',
             'odbyla_sie': 'tak', 'temat': 'x', 'skupienie': '3',
             'skupienie_wyjasnienie': 'rozpraszał się telefonem', 'zadanie_domowe': '-',
         })
@@ -143,9 +145,11 @@ class FormularzPoLekcjiTests(Etap1SetUp):
     def test_ponowne_wypelnienie_aktualizuje_ocena(self):
         self.client.force_login(self.konto_jan)
         self._post(self.client, {
+            'dobrze_poszlo': '-', 'nie_poszlo': '-',
             'odbyla_sie': 'tak', 'temat': 'stary temat', 'skupienie': '5', 'zadanie_domowe': '-',
         })
         self._post(self.client, {
+            'dobrze_poszlo': '-', 'nie_poszlo': '-',
             'odbyla_sie': 'tak', 'temat': 'nowy temat', 'skupienie': '4', 'zadanie_domowe': 'z.5',
         })
         self.assertEqual(OcenaLekcji.objects.filter(lekcja=self.lekcja).count(), 1)
