@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Etap r12: (1) na mobile pasek menu jest sticky (zawsze widoczny u góry),
+"""Etap r12: (1) na mobile przycisk ☰ Menu jest pływający (position: fixed, podąża
+za przewijaniem jak przycisk „Zażalenia/pomysły”), a samo menu zostaje w szufladzie;
 (2) formularze (np. Użytkownicy) mieszczą się w ekranie w pionie — inputy
 i wiersze przedmiotów nie wychodzą prawą krawędzią poza ekran."""
 import os
@@ -14,18 +15,19 @@ def _css():
         return plik.read()
 
 
-class MenuStickyMobileTests(TestCase):
+class MenuPlywajaceMobileTests(TestCase):
     def test_przycisk_menu_fixed_lewy_gora(self):
         css = _css()
         self.assertIn('position: fixed; left: 0.6rem; top: 0.5rem; z-index: 1000; margin: 0;', css)
 
-    def test_przycisk_hamburger_ukryty_w_mobile(self):
+    def test_menu_zostaje_w_szufladzie(self):
         css = _css()
-        self.assertIn('.przycisk-menu-mobilne { display: none; }', css)
+        self.assertIn('transform: translateX(-105%);', css)
+        self.assertIn('.bok-lewy.otwarty { transform: translateX(0); }', css)
 
-    def test_zakladki_poziomo_przewijane_w_mobile(self):
+    def test_przycisk_zazalenia_też_fixed(self):
         css = _css()
-        self.assertIn('.bok-lewy .zakladki { flex-direction: row; flex: 1 1 auto; overflow-x: auto; margin: 0; }', css)
+        self.assertIn('#przycisk-zazalenia { position: fixed; right: 1rem; bottom: 1rem; z-index: 1000; }', css)
 
 
 class FormularzeMobileTests(TestCase):
