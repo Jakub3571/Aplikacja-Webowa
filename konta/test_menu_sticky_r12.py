@@ -24,6 +24,10 @@ class MenuPlywajaceMobileTests(TestCase):
         css = _css()
         self.assertIn('transform: translateX(-105%);', css)
         self.assertIn('.bok-lewy.otwarty { transform: translateX(0); }', css)
+        
+    def test_przycisk_menu_znika_gdy_szuflada_otwarta(self):
+        css = _css()
+        self.assertIn('.cialo-aplikacji:has(.bok-lewy.otwarty) .przycisk-menu-mobilne { display: none; }', css)
 
     def test_przycisk_zazalenia_też_fixed(self):
         css = _css()

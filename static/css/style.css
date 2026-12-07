@@ -953,6 +953,8 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
     width: min(78vw, 17rem); box-shadow: 3px 0 14px rgba(0, 0, 0, 0.3);
   }
   .bok-lewy.otwarty { transform: translateX(0); }
+  /* gdy szuflada otwarta — pływający ☰ znika (nie zasłania marki); wraca po kliknięciu w bok ekranu */
+  .cialo-aplikacji:has(.bok-lewy.otwarty) .przycisk-menu-mobilne { display: none; }
   .cialo-aplikacji { display: block; }
   .panel-tresc { margin-left: 0 !important; width: 100% !important; }
   .karta { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
