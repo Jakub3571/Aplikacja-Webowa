@@ -190,6 +190,24 @@ class AkcjeKalendarzaTests(BazaM):
         r = self.client.post('/lekcje/', {'szybka_lekcja': '1', 'uczen_id': '', 'data': '2026-12-08', 'godzina': '15:00'}, follow=True)
         self.assertContains(r, 'wybierz ucznia')
 
+    def test_szybka_lekcja_uczen_z_archiwum_pisze_komunikat_zamiast_404(self):
+        self.uczen.zakonczona = True
+        self.uczen.save(update_fields=['zakonczona'])
+        self.client.force_login(self.tutor)
+        r = self.client.post('/lekcje/', {'szybka_lekcja': '1', 'uczen_id': self.uczen.id, 'data': '2026-12-08', 'godzina': '15:00'}, follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Archiwum')
+        self.assertFalse(Lekcja.objects.filter(uczen=self.uczen, data__date=date(2026, 12, 8)).exists())
+
+    def test_umow_kolejna_uczen_z_archiwum_pisze_komunikat_zamiast_404(self):
+        self.uczen.zakonczona = True
+        self.uczen.save(update_fields=['zakonczona'])
+        self.client.force_login(self.szef)
+        r = self.client.post('/lekcje/', {'akcja': 'umow_kolejna', 'uczen_id': self.uczen.id, 'data': '2026-12-08', 'godzina': '15:00', 'korepetytor': 'Anna Kowalska'}, follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Archiwum')
+        self.assertFalse(Lekcja.objects.filter(uczen=self.uczen, data__date=date(2026, 12, 8)).exists())
+
 
 class EdycjaWersjaTests(BazaM):
     def _dane(self, **nad):

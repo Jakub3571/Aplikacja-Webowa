@@ -2780,7 +2780,14 @@ def lekcje(request):
         if not request.POST.get('uczen_id'):
             messages.error(request, 'Najpierw wybierz ucznia z listy (pole „Uczeń” w formularzu „＋ Dodaj lekcję”).')
             return redirect('lekcje')
-        uczen = get_object_or_404(Uczen, pk=request.POST.get('uczen_id'), zakonczona=False)
+        try:
+            uczen = Uczen.objects.get(pk=request.POST.get('uczen_id'))
+        except (Uczen.DoesNotExist, ValueError, TypeError):
+            messages.error(request, 'Wybierz ucznia z listy — uczeń z Archiwum nie może dostać nowej lekcji.')
+            return redirect('lekcje')
+        if uczen.zakonczona:
+            messages.error(request, f'Uczeń {uczen.imie_ucznia} {uczen.nazwisko_rodzica} jest w Archiwum — nie można mu dodawać lekcji.')
+            return redirect('lekcje')
         if uczen.zawieszona:
             messages.error(request, 'Uczeń ma zawieszoną współpracę — najpierw wznów współpracę w Płatnościach ucznia, potem dodawaj lekcje.')
             return redirect('lekcje')
@@ -2909,7 +2916,11 @@ def lekcje(request):
             return redirect('lekcje')
         if akcja in ('umow_kolejna', 'umow_ponownie'):
             if akcja == 'umow_kolejna':
-                uczen = get_object_or_404(Uczen, pk=request.POST.get('uczen_id'), zakonczona=False)
+                try:
+                    uczen = Uczen.objects.get(pk=request.POST.get('uczen_id'))
+                except (Uczen.DoesNotExist, ValueError, TypeError):
+                    messages.error(request, 'Wybierz ucznia z listy aktywnych uczniów.')
+                    return redirect('lekcje')
                 lekcja_stara = None
             else:
                 lekcja_stara = get_object_or_404(Lekcja, pk=request.POST.get('lekcja_id'))

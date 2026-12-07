@@ -245,8 +245,8 @@ class BackupDoDriveTests(TestCase):
             (base / 'backupy' / 'backup_2026-12-06.sqlite3').write_bytes(b'sqlite' * 100)
             (base / 'gdrive_service_account.json').write_text('{}')
             with override_settings(BASE_DIR=base, GDRIVE_FOLDER_ID='FOLDER123', GDRIVE_SERVICE_ACCOUNT_FILE=str(base / 'gdrive_service_account.json')):
-                with _mock.patch('google.oauth2.service_account.Credentials.from_service_account_file', return_value=object()), \
-                     _mock.patch('googleapiclient.discovery.build') as mock_build:
+                with (_mock.patch('google.oauth2.service_account.Credentials.from_service_account_file', return_value=object()),
+                      _mock.patch('googleapiclient.discovery.build') as mock_build):
                     files = _mock.Mock()
                     service = _mock.Mock()
                     service.files.return_value = files
