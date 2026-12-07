@@ -134,9 +134,15 @@ class KwotyTests(BazaM):
 class TelefonOstrzezenieTests(BazaM):
     def test_telefon_z_literami_dostaje_ostrzezenie_ale_przechodzi(self):
         self.client.force_login(self.szef)
+        # data względna (jutro) — test ma przechodzić o każdej porze dnia
+        dzien = timezone.localdate() + timedelta(days=1)
+        Dostepnosc.objects.create(
+            nauczyciel=self.nauczyciel, data_od=dzien, data_do=dzien,
+            godzina_od=time(14, 0), godzina_do=time(18, 0),
+        )
         r = self.client.post('/uczniowie/', {
             'uczen_imie_nazwisko': 'Test Tel', 'przedmiot': 'matematyka', 'poziom': 'podstawowka',
-            'data_pierwszej_lekcji': '2026-12-07', 'godzina_pierwszej_lekcji': '14:00',
+            'data_pierwszej_lekcji': dzien.isoformat(), 'godzina_pierwszej_lekcji': '14:00',
             'rodzic': 'Rodzic', 'szkola': 'SP', 'telefon_glowny': '60O7OO8OO', 'email_glowny': 't@f.pl',
             'telefon_dodatkowy': '', 'email_dodatkowy': '', 'korepetytor': 'Anna Kowalska',
             'notatka_od_rodzica': '',
@@ -147,8 +153,10 @@ class TelefonOstrzezenieTests(BazaM):
 
 class OcenaLekcjiKomunikatyTests(BazaM):
     def test_przyszla_lekcja_pisze_nie_zaczela_sie(self):
+        # lekcja w przyszłości (za 1 dzień) — test ma przechodzić o każdej porze dnia
+        przyszla = Lekcja.objects.create(uczen=self.uczen, data=timezone.now() + timedelta(days=1))
         self.client.force_login(self.tutor)
-        r = self.client.get(f'/lekcja/{self.lekcja.id}/ocena/', follow=True)
+        r = self.client.get(f'/lekcja/{przyszla.id}/ocena/', follow=True)
         self.assertContains(r, 'jeszcze się nie zaczęła')
 
     def test_pola_tekstu_w_formularzu_wymagaja_kreski(self):

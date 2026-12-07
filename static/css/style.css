@@ -967,3 +967,18 @@ body:has(.aplikacja) a:hover { text-decoration: none; }
   .wiersz-przedmiotu { flex-wrap: wrap; }
   .wiersz-przedmiotu > * { max-width: 100%; min-width: 0; }
 }
+
+/* r8c: telefony (do 640px) — wszystko mieści się na pionowym ekranie, nic nie jest ucięte */
+@media (max-width: 640px) {
+  html, body { max-width: 100vw; overflow-x: hidden; }
+  .panel-tresc, .opakowanie, .karta, .uczniowie-uklad, .platnosci-uklad, .pulpit-uklad { max-width: 100%; }
+  .karta { overflow-x: hidden; padding: 1rem; }
+  .panel-tresc { overflow-wrap: anywhere; }
+  .panel-tresc * { min-width: 0; }
+  .tabela { min-width: 0; }  /* tabela ściska się do ekranu zamiast min-width 34rem */
+  .tabela th, .tabela td { overflow-wrap: anywhere; }
+  .tabela-wrapper { overflow-x: auto; max-width: 100%; }  /* jak się nie zmieści — scroll tylko WEWNĄTRZ tabeli */
+  img, video { max-width: 100%; height: auto; }
+  .formularz input, .formularz select, .formularz textarea { width: 100%; max-width: 100%; }
+  button[type="submit"] { width: 100%; max-width: 100%; white-space: normal; }
+}

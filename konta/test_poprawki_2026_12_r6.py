@@ -147,23 +147,39 @@ class EdycjaWalidacjaTests(BazaR6):
 
 class PierwszaLekcjaPoPrzesunieciuTests(BazaR6):
     def test_przesun_pierwszej_lekcji_przez_szefa_aktualizuje_pl_mimo_cyklu(self):
-        # jest też przyszła lekcja o tej samej godzinie (cykl) — stary kod zostawiał pl na 16:10
-        Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 12, 14, 16, 10)))
+        # scenariusz na datach względnych (jutro) — test ma przechodzić o każdej porze dnia
+        dzien = timezone.localdate() + timedelta(days=1)
+        godz_stara = time(16, 10)
+        godz_nowa = time(14, 0)
+        Dostepnosc.objects.all().delete()
+        Dostepnosc.objects.create(
+            nauczyciel=self.nauczyciel, data_od=dzien, data_do=dzien,
+            godzina_od=time(14, 0), godzina_do=time(18, 0),
+        )
+        Lekcja.objects.all().delete()
+        lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime.combine(dzien, godz_stara)))
+        self.uczen.pierwsza_lekcja = lekcja.data
+        self.uczen.save(update_fields=['pierwsza_lekcja'])
+        # jest też przyszła lekcja o tej samej godzinie w kolejnym tygodniu (cykl) — stary kod zostawiał pl na 16:10
+        Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime.combine(dzien + timedelta(days=7), godz_stara)))
         self.client.force_login(self.szef)
         r = self.client.post(self.adres, {
-            'dzien': '2026-12-07', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': '2026-12-07', 'nowa_godzina': '14:00',
+            'dzien': dzien.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': lekcja.id,
+            'nowy_dzien': dzien.isoformat(), 'nowa_godzina': f'{godz_nowa:%H:%M}',
         })
         self.assertEqual(r.status_code, 200, r.content[:200])
         self.uczen.refresh_from_db()
         self.assertEqual(
             timezone.localtime(self.uczen.pierwsza_lekcja),
-            timezone.make_aware(datetime(2026, 12, 7, 14, 0)),
+            timezone.make_aware(datetime.combine(dzien, godz_nowa)),
         )
 
 
 class ZawiesWznowKomunikatyTests(BazaR6):
     def test_wznow_ucznia_liczy_odwolane_i_jest_idempotentny(self):
+        # dwie PRZYSZŁE lekcje na datach względnych — test ma przechodzić o każdej porze dnia
+        Lekcja.objects.all().delete()
+        Lekcja.objects.create(uczen=self.uczen, data=timezone.now() + timedelta(days=1))
         Lekcja.objects.create(uczen=self.uczen, data=timezone.now() + timedelta(days=2))
         url = f'/platnosci/uczen/{self.uczen.id}/'
         self.client.force_login(self.szef)
@@ -171,7 +187,7 @@ class ZawiesWznowKomunikatyTests(BazaR6):
         self.assertTrue(Uczen.objects.get(pk=self.uczen.pk).zawieszona)
         r = self.client.post(url, {'wznow': '1'}, follow=True)
         self.assertContains(r, 'Wznowiono współpracę.')
-        self.assertContains(r, 'Odwołane lekcje (2) trzeba umówić ponownie.')  # setUp 07.12 + ta z +2 dni
+        self.assertContains(r, 'Odwołane lekcje (2) trzeba umówić ponownie.')  ## dwie przyszłe lekcje z tego testu
         r2 = self.client.post(url, {'wznow': '1'}, follow=True)
         self.assertContains(r2, 'nie była zawieszona')
         self.client.post(url, {'zawies': '1'}, follow=True)
