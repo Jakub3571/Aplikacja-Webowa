@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Wysyła przypomnienia o lekcjach.
+"""Wysyła przypomnienia o lekcjach (jednorazowych, cyklicznych i umówionych — wszystkie z tabeli Lekcja).
 
-Zasada: przypomnienie leci 60 minut przed startem lekcji.
+Zasada: przypomnienie leci 60 minut przed startem lekcji — do RODZICÓW (oba maile ucznia)
+ORAZ do KOREPETYTORA prowadzącego lekcję.
 Jeśli lekcja została dodana później niż na 60 minut przed startem
 (np. 20 minut przed), przypomnienie leci natychmiast po dodaniu.
 Każda lekcja dostaje przypomnienie tylko raz — zapisujemy znacznik.
@@ -13,6 +14,7 @@ from django.core.mail import send_mail
 from django.utils import timezone
 
 from konta.models import Lekcja, PrzypomnienieLekcji
+from konta.views import _nauczyciel_lekcji, zapisz_blad_maila
 
 
 class Command(BaseCommand):
@@ -28,14 +30,9 @@ class Command(BaseCommand):
             start = timezone.localtime(lekcja.data)
             if start - teraz <= okno:
                 uczen = lekcja.uczen
-                # pomijamy uczniów z archiwum (zakończona współpraca) i bez adresu
+                # pomijamy uczniów z archiwum (zakończona współpraca)
                 if uczen.zakonczona:
                     PrzypomnienieLekcji.objects.create(lekcja=lekcja)
-                    continue
-              # przypomnienie idzie na oba maile rodzica (główny + dodatkowy)
-                adresy = [a.strip() for a in (uczen.email_glowny, uczen.email_dodatkowy) if a and '@' in a]
-                if not adresy:
-                    PrzypomnienieLekcji.objects.create(lekcja=lekcja)  # brak adresu — nie ma komu wysłać, nie próbujemy w kółko
                     continue
                 # przedmiot i link Meet: z karty przedmiotu dodatkowego, gdy lekcja do niej należy
                 if lekcja.przedmiot_karta_id:
@@ -47,33 +44,57 @@ class Command(BaseCommand):
                     przedmiot_info = uczen.przedmiot
                     korepetytor_info = uczen.korepetytor
                     link_info = uczen.link_meet
-                tresc = (
-                    'Dzień dobry,\n\n'
-                    f'przypomnienie o zajęciach {przedmiot_info} dla {uczen.imie_ucznia}:\n\n'
-                    f'{start:%d.%m.%Y o godz. %H:%M}\n'
-                    f'Korepetytor: {korepetytor_info}\n'
-                )
-                if link_info:
-                    tresc += f'\nLink do zajęć: {link_info}\n'
-                tresc += '\nDo zobaczenia na zajęciach!\n'
-                try:
-                    send_mail(
-                        f'Przypomnienie: zajęcia {przedmiot_info} — {start:%d.%m.%Y %H:%M}',
-                        tresc,
-                        None,
-                        adresy,
+                # przypomnienie idzie na oba maile rodzica (główny + dodatkowy)
+                adresy = [a.strip() for a in (uczen.email_glowny, uczen.email_dodatkowy) if a and '@' in a]
+                # oraz do korepetytora prowadzącego tę lekcję
+                nauczyciel = _nauczyciel_lekcji(lekcja, uczen)
+                email_nauczyciela = nauczyciel.email.strip() if (nauczyciel and nauczyciel.email and '@' in nauczyciel.email) else ''
+                wyslano_do_kogos = False
+                if adresy:
+                    tresc = (
+                        'Dzień dobry,\n\n'
+                        f'przypomnienie o zajęciach {przedmiot_info} dla {uczen.imie_ucznia}:\n\n'
+                        f'{start:%d.%m.%Y o godz. %H:%M}\n'
+                        f'Korepetytor: {korepetytor_info}\n'
                     )
-                except Exception as e:
-                    from pathlib import Path
-                    from django.conf import settings
-                    import datetime
-                    plik = Path(settings.BASE_DIR) / 'logi_maili.txt'
-                    with open(plik, 'a', encoding='utf-8') as f:
-                        f.write(
-                            f'{datetime.datetime.now():%Y-%m-%d %H:%M:%S} | '
-                            f'przypomnienie_o_lekcji | {e}\n'
+                    if link_info:
+                        tresc += f'\nLink do zajęć: {link_info}\n'
+                    tresc += '\nDo zobaczenia na zajęciach!\n'
+                    try:
+                        send_mail(
+                            f'Przypomnienie: zajęcia {przedmiot_info} — {start:%d.%m.%Y %H:%M}',
+                            tresc,
+                            None,
+                            adresy,
                         )
-                    continue
-                PrzypomnienieLekcji.objects.create(lekcja=lekcja)
-                wyslane += 1
+                        wyslano_do_kogos = True
+                    except Exception as e:
+                        zapisz_blad_maila('przypomnienie_o_lekcji_rodzic', e)
+                if email_nauczyciela:
+                    tresc_n = (
+                        f'Dzień dobry {nauczyciel.imie},\n\n'
+                        'przypomnienie o zajęciach:\n\n'
+                        f'{start:%d.%m.%Y o godz. %H:%M} — {przedmiot_info}\n'
+                        f'Uczeń: {uczen.imie_ucznia} {uczen.nazwisko_rodzica}\n'
+                        f'Rodzic: {uczen.rodzic} (tel. {uczen.telefon_glowny})\n'
+                    )
+                    if link_info:
+                        tresc_n += f'\nLink do zajęć: {link_info}\n'
+                    tresc_n += '\nDo zobaczenia na zajęciach!\n'
+                    try:
+                        send_mail(
+                            f'Przypomnienie: zajęcia {przedmiot_info} — {uczen.imie_ucznia} — {start:%d.%m.%Y %H:%M}',
+                            tresc_n,
+                            None,
+                            [email_nauczyciela],
+                        )
+                        wyslano_do_kogos = True
+                    except Exception as e:
+                        zapisz_blad_maila('przypomnienie_o_lekcji_nauczyciel', e)
+                # znacznik tylko gdy nie było komu wysłać albo choć jeden mail poszedł
+                # (przy błędzie SMTP próbujemy ponownie w następnym przebiegu)
+                if wyslano_do_kogos or not (adresy or email_nauczyciela):
+                    PrzypomnienieLekcji.objects.create(lekcja=lekcja)
+                if wyslano_do_kogos:
+                    wyslane += 1
         self.stdout.write(f'Przypomnienia wyslane: {wyslane}')

@@ -1234,8 +1234,10 @@ class LekcjeCykliczneTests(TestCase):
         pierwsza.data = timezone.now() + timedelta(minutes=30)
         pierwsza.save()
         call_command('wyslij_przypomnienia')
-        self.assertEqual(len(mail.outbox), 1)
+        # r13: mail leci do rodziców (oba adresy) ORAZ do korepetytora prowadzącego lekcję
+        self.assertEqual(len(mail.outbox), 2)
         self.assertIn('https://meet.google.com/abc-defg-hij', mail.outbox[0].body)
+        self.assertIn(['jan@n.pl'], [m.to for m in mail.outbox])
         # blokady u korepetytora: tyle samo co lekcji
         # blokada = slot 60 min (16:00-17:00); w setUp sa tylko zakresy 16:00-20:00
         blokady = Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, godzina_od=time(16, 0), godzina_do=time(17, 0))
