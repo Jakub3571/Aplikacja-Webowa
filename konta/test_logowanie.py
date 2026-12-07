@@ -1073,9 +1073,15 @@ class KreatorDyspozycyjnoscTests(TestCase):
         self.client.logout()
         self.client.login(username='j.kowalski', password='M0taneHaslo!')
         adres = f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/'
-        d1 = date.today() + timedelta(days=3)   # daty w przyszłości (zakres w przeszłości jest blokowany)
-        d2 = d1 + timedelta(days=7)
-        d3 = d1 + timedelta(days=14)
+        # daty w przyszłości (zakres w przeszłości jest blokowany); unikamy świąt,
+        # bo cykl co tydzień je pomija — test ma przechodzić każdego dnia roku
+        def _bez_swieta(d, krok_dni=7):
+            while _czy_swieto(d):
+                d += timedelta(days=krok_dni)
+            return d
+        d1 = _bez_swieta(date.today() + timedelta(days=3), 1)
+        d2 = _bez_swieta(d1 + timedelta(days=7))
+        d3 = _bez_swieta(d1 + timedelta(days=14))
         r = self.client.post(adres, {'dzien': d1.isoformat(), 'akcja': 'zaznacz_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 200)
         self.assertIn('co tydzień', r.json()['komunikat'])
