@@ -109,6 +109,21 @@ class Command(BaseCommand):
             with open(log, 'a', encoding='utf-8') as f:
                 f.write(f'{date.today()} | backup_drive | {e}\n')
             self.stdout.write(f'BLAD DRIVE: {e}')
+            # r15: alert mailowy przy każdym nieudanym backupie — wygasły token / brak dostępu
+            # nie może przejść niezauważone (token w trybie testowym wygasa po 7 dniach)
+            try:
+                from django.core.mail import send_mail
+                odbiorcy = [a for a in getattr(settings, 'EMAILE_POWIADOMIEN', []) if a]
+                if odbiorcy:
+                    send_mail(
+                        'UWAGA: backup na Google Drive NIE został wysłany',
+                        f'{date.today()} | backup_drive | {e}\n\nJeśli błąd to invalid_grant — '
+                        'wygeneruj nowy gdrive_token.json lokalnie (gdrive_auth.py) i prześlij na serwer.',
+                        None,
+                        odbiorcy,
+                    )
+            except Exception:
+                pass
         finally:
             if media is not None:
                 fd = getattr(media, '_fd', None)

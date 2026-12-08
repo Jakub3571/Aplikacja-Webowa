@@ -783,14 +783,25 @@ def wyslij_discord_pierwsza_lekcja(request, uczen):
     )
     try:
         import urllib.request as _urllib
+        import time as _time
         zadanie = _urllib.Request(
             webhook,
             data=json.dumps({'content': tresc}).encode('utf-8'),
             headers={'Content-Type': 'application/json', 'User-Agent': 'NowoczesneKorepetycje-Panel/1.0'},
             method='POST',
         )
-        with _urllib.urlopen(zadanie, timeout=5) as odp:
-            odp.read()
+        # r15: Discord rate-limituje webhooki (HTTP 429) przy kilku powiadomieniach naraz
+        # — retry z backoffem (3 próby, odstępy 2 s i 4 s), żeby nic się nie zgubiło
+        for proba in range(3):
+            try:
+                with _urllib.urlopen(zadanie, timeout=10) as odp:
+                    odp.read()
+                break
+            except Exception as e:
+                if getattr(e, 'code', None) == 429 and proba < 2:
+                    _time.sleep(2 * (proba + 1))
+                    continue
+                raise
     except Exception as e:
         zapisz_blad_maila('discord_pierwsza_lekcja', e)
 
@@ -4106,29 +4117,6 @@ def odbiorcy_meet(uczen, adresat='oba'):
     return adresy
 
 
-def wyslij_link_meet_uczniowi(request, uczen):
-    """Wysyła rodzicowi maila z linkiem Google Meet ucznia (jeśli jest)."""
-    odbiorcy = odbiorcy_meet(uczen)
-    if not uczen.link_meet or not odbiorcy:
-        return
-    tresc = (
-        f'Dzień dobry,\n\n'
-        f'link do zajęć z {uczen.korepetytor} dla {uczen.imie_ucznia} '
-        f'(przedmiot: {uczen.przedmiot}):\n\n'
-        f'{uczen.link_meet}\n\n'
-        f'1. lekcja: {uczen.pierwsza_lekcja:%d.%m.%Y o godz. %H:%M}\n\n'
-        'Link jest stały — używaj go przy każdej lekcji.\n\n'
-        f'Pozdrawiamy,\n{uczen.kto_umowil}\n'
-    )
-    try:
-        send_mail(
-            f'Link do zajęć — {uczen.imie_ucznia} ({uczen.przedmiot})',
-            tresc,
-            None,
-            odbiorcy,
-        )
-    except Exception as e:
-        zapisz_blad_maila('link_do_zajec_rodzic', e)
 
 def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
     """Wysyła rodzicowi potwierdzenie umówienia: przedmiot, poziom, korepetytor,

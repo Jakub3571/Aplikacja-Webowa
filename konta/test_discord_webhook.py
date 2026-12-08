@@ -261,3 +261,51 @@ class WebhookNaKoncieTests(BazaWebhook):
         self.assertEqual(r.status_code, 200)
         self.assertFalse(Pracownik.objects.filter(username='zlyweb').exists())
         self.assertFalse(Nauczyciel.objects.filter(email='zly@f.pl').exists())
+
+class DiscordRetry429Tests(BazaWebhook):
+    """r15: HTTP 429 (rate limit Discorda) = retry z backoffem — 3 próby, potem sukces."""
+
+    def _uczen(self):
+        return Uczen.objects.create(
+            pierwsza_lekcja=timezone.now() + timedelta(days=5),
+            przedmiot='matematyka', poziom='srednia rozszerzenie', szkola='SP 1',
+            imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
+            telefon_glowny='600', email_glowny='ewa@f.pl', telefon_dodatkowy='',
+            korepetytor='Jan Kowalski', kto_umowil='szef',
+        )
+
+    def test_429_dwa_razy_potem_sukces_trzy_wywolania(self):
+        import urllib.error
+        from konta.views import wyslij_discord_pierwsza_lekcja
+
+        class Odpowiedz:
+            def read(self):
+                return b'ok'
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(zadanie, timeout=0):
+            fake_urlopen.calls += 1
+            if fake_urlopen.calls <= 2:
+                raise urllib.error.HTTPError(zadanie.full_url, 429, 'Too Many Requests', {}, None)
+            return Odpowiedz()
+        fake_urlopen.calls = 0
+
+        with mock.patch('urllib.request.urlopen', side_effect=fake_urlopen), \
+             mock.patch('time.sleep') as sen:
+            wyslij_discord_pierwsza_lekcja(None, self._uczen())
+        self.assertEqual(fake_urlopen.calls, 3)
+        self.assertEqual(sen.call_count, 2)
+
+    def test_blad_nie_rzuca_wyjatka(self):
+        import urllib.error
+        from konta.views import wyslij_discord_pierwsza_lekcja
+
+        def fake_urlopen(zadanie, timeout=0):
+            raise urllib.error.HTTPError(zadanie.full_url, 500, 'Server Error', {}, None)
+
+        with mock.patch('urllib.request.urlopen', side_effect=fake_urlopen), \
+             mock.patch('time.sleep'):
+            wyslij_discord_pierwsza_lekcja(None, self._uczen())
