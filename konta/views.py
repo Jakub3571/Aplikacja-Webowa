@@ -4153,7 +4153,7 @@ def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
         tresc += '\nLink do zajęć online otrzymacie osobno, gdy będzie dostępny.\n'
     tresc += (
         '\nW razie pytań proszę o wiadomość na messengerze.\n\n'
-        'Pozdrawiamy,\nZespół Nowoczesne Korepetycje\n'
+        'Pozdrawiamy,\n'
     )
     from django.utils.html import escape
     if link_meet:
@@ -4168,7 +4168,7 @@ def wyslij_potwierdzenie_rodzicowi(request, uczen, karta=None, lekcja=None):
         f'<strong>Pierwsza lekcja: {pierwsza:%d.%m.%Y o godz. %H:%M}</strong></p>'
         + link_html
         + '<p>W razie pytań proszę o wiadomość na messengerze.</p>'
-        + '<p>Pozdrawiamy,<br>Zespół Nowoczesne Korepetycje</p>'
+        + '<p>Pozdrawiamy</p>'
     )
     tworca_email = getattr(uczen.umowil, 'email', '') or ''
     try:

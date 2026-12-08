@@ -92,6 +92,7 @@
                 <button type="submit" class="przycisk-maly">✅ Lekcja się odbyła</button>
               </form>
               <a class="ikona-kalendarza" href="{% url 'edytuj_ucznia' w.uczen.id %}" title="Edytuj dane ucznia">✏️</a>
+              <a class="ikona-kalendarza" href="{% url 'lekcja_cykliczna' w.uczen.id %}" title="Umów zajęcia cykliczne (stały termin)">🔁</a>
               {% if czy_szef %}
               <a class="ikona-kalendarza" href="{% url 'zakoncz_ucznia' w.uczen.id %}" title="Zakończ współpracę (uczeń trafi do archiwum)">📦</a>
               <a class="ikona-usun" href="{% url 'usun_ucznia' w.uczen.id %}" title="Usuń ucznia">✖</a>

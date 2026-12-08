@@ -225,7 +225,7 @@ class DodawanieUczniaTests(TestCaseZamrozonaData):
         self.assertNotIn('Korepetytor', tresc)
         self.assertNotIn('Jan Kowalski', tresc)
         self.assertNotIn('Pozdrawiam,\ntest', tresc)
-        self.assertIn('Zespół Nowoczesne Korepetycje', tresc)
+        self.assertNotIn('Zespół Nowoczesne Korepetycje', tresc)  # r16: w mailu do rodzica tylko „Pozdrawiamy”
     def test_korepetytor_filtruje_się_po_przedmiocie(self):
         inny = Nauczyciel.objects.create(
             imie='Anna', nazwisko='Nowak', email='anna@n.pl',
@@ -1214,6 +1214,13 @@ class LekcjeCykliczneTests(TestCase):
         self.client.force_login(self.admin)
         r = self.client.get('/lekcje/')
         self.assertContains(r, 'Kasia')
+
+    def test_w_zakladce_lekcje_jest_link_do_lekcji_cyklicznej(self):
+        # r17: formularz cykliczny ma być osiągalny z panelu (link 🔁 obok ✏️)
+        self.client.force_login(self.pracownik)
+        r = self.client.get('/lekcje/')
+        self.assertContains(r, f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/')
+        self.assertContains(r, 'Umów zajęcia cykliczne')
 
     def test_pracownik_umawia_lekcje_cykliczna(self):
         self.client.force_login(self.pracownik)
