@@ -18,7 +18,7 @@ from konta.models import (
 
 def _uczen(**kw):
     bazowe = dict(
-        pierwsza_lekcja=timezone.make_aware(datetime.combine(self.dzien, time(14, 0))),
+        pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 14, 14)),
         przedmiot='matematyka', poziom='podstawowka', szkola='SP 1',
         imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
         telefon_glowny='600111222', email_glowny='e@f.pl', telefon_dodatkowy='',
@@ -37,8 +37,8 @@ class BazaR5(TestCase):
             nauczyciel=self.nauczyciel, przedmiot='matematyka', poziom='podstawowka', stawka=Decimal('40'),
         )
         self.uczen = _uczen(umowil=self.szef)
-        self.lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime.combine(self.dzien, time(14, 0))))
-        for dzien in (self.dzien, self.dzien2):
+        self.lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 14)))
+        for dzien in (date(2026, 10, 14), date(2026, 10, 15)):
             Dostepnosc.objects.create(
                 nauczyciel=self.nauczyciel, data_od=dzien, data_do=dzien,
                 godzina_od=time(14, 0), godzina_do=time(16, 0), cykliczny=True, cykliczny_okres=1,
@@ -67,32 +67,26 @@ class StawkaBackfillTests(BazaR5):
 class PierwszaLekcjaSyncTests(BazaR5):
     def test_przesun_przez_szefa_gdy_pl_wskazuje_na_stary_zaginiony_termin(self):
         # pl wskazuje na termin, którego już nie ma wśród aktywnych lekcji → poprawiamy na najwcześniejszą
-        dzis = timezone.localdate()
-        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
-        wt = pon + timedelta(days=1)
-        self.uczen.pierwsza_lekcja = timezone.make_aware(datetime.combine(pon, time(16, 0)))
+        self.uczen.pierwsza_lekcja = timezone.make_aware(datetime(2026, 10, 13, 16))
         self.uczen.save(update_fields=['pierwsza_lekcja'])
-        self.lekcja.data = timezone.make_aware(datetime.combine(pon, time(14, 0)))
-        self.lekcja.save(update_fields=['data'])
-        Dostepnosc.objects.create(nauczyciel=self.nauczyciel, data_od=wt, data_do=wt, godzina_od=time(14, 0), godzina_do=time(16, 0))
         self.client.force_login(self.szef)
         r = self.client.post(self.adres, {
-            'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': wt.isoformat(), 'nowa_godzina': '14:00',
+            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+            'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00',
         })
         self.assertEqual(r.status_code, 200, r.content[:200])
         self.uczen.refresh_from_db()
-        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime.combine(wt, time(14, 0))))
+        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime(2026, 10, 15, 14)))
 
     def test_umow_ponownie_aktualizuje_pierwsza_lekcje(self):
         self.client.force_login(self.szef)
         r = self.client.post('/lekcje/', {
             'akcja': 'umow_ponownie', 'lekcja_id': self.lekcja.id,
-            'data': self.dzien2.isoformat(), 'godzina': '14:00', 'korepetytor': 'Anna Kowalska',
+            'data': '2026-10-15', 'godzina': '14:00', 'korepetytor': 'Anna Kowalska',
         }, follow=True)
         self.assertEqual(r.status_code, 200)
         self.uczen.refresh_from_db()
-        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime.combine(self.dzien2, time(14, 0))))
+        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime(2026, 10, 15, 14)))
 
 
 class PrzywrocKomunikatyTests(BazaR5):
@@ -113,7 +107,7 @@ class PrzywrocKomunikatyTests(BazaR5):
 
 class PrzerwaVsLekcjeTests(BazaR5):
     def test_przerwa_dluzsza_niz_odstep_miedzy_lekcjami_blokuje(self):
-        dzien = self.dzien
+        dzien = date(2026, 10, 14)
         Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 12, 0)))
         u2 = _uczen(imie_ucznia='Marek', nazwisko_rodzica='Lis', telefon_glowny='600999888', email_glowny='m@f.pl')
         Lekcja.objects.create(uczen=u2, data=timezone.make_aware(datetime(2026, 10, 14, 12, 5)))
@@ -124,7 +118,7 @@ class PrzerwaVsLekcjeTests(BazaR5):
         self.assertFalse(PrzerwaDnia.objects.filter(data=dzien).exists())
 
     def test_przerwa_krotsza_niz_odstep_przechodzi(self):
-        dzien = self.dzien
+        dzien = date(2026, 10, 14)
         self.lekcja.delete()  # lekcja z setUpa (14:00) też należy do tego K — przeszkadzałaby w parze
         Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 12, 0)))
         u2 = _uczen(imie_ucznia='Marek', nazwisko_rodzica='Lis', telefon_glowny='600999888', email_glowny='m@f.pl')
@@ -226,16 +220,11 @@ class EdytujUczenKomunikatyTests(BazaR5):
 
 class ZgloszeniePrzesunieciaTekstTests(BazaR5):
     def test_gdy_termin_poza_godzinami_nie_pisze_ze_sa_zajecia(self):
-        # dzień bez zakresu K (środa) 17:00 — wolny, ale poza godzinami
-        dzis = timezone.localdate()
-        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
-        wt = pon + timedelta(days=1)
-        self.lekcja.data = timezone.make_aware(datetime.combine(pon, time(14, 0)))
-        self.lekcja.save(update_fields=['data'])
+        # 2026-10-16 17:00 — dzień bez zakresu K → wolny, ale poza godzinami
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {
-            'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': (pon + timedelta(days=2)).isoformat(), 'nowa_godzina': '17:00',
+            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+            'nowy_dzien': '2026-10-16', 'nowa_godzina': '17:00',
         })
         self.assertEqual(r.status_code, 403)
         blad = r.json()['blad']
