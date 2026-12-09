@@ -74,7 +74,7 @@ class ZaznaczZakresR18Tests(StrukturaGodzinR18Baza):
     def test_polgodziny_odrzucone(self):
         r = self._zakres('6:30', '10:00')
         self.assertEqual(r.status_code, 400)
-        self.assertIn('pelne godziny', r.json()['blad'])
+        self.assertIn('pełne godziny', r.json()['blad'])
 
     def test_przed_6_odrzucone(self):
         self.assertEqual(self._zakres('5:00', '10:00').status_code, 400)

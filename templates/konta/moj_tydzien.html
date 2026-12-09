@@ -71,7 +71,7 @@
 
 
         <div class="zakres-okienko" style="display: none;">
-          {% if dzien.zakresy %}<p class="podpowiedz">Zaznaczone w tym dniu: {% for zakres in dzien.zakresy %}<strong>{{ zakres.od }}–{{ zakres.do }}</strong> (ostatnia lekcja {{ zakres.ostatnia }}–{{ zakres.koniec }}){% if not forloop.last %}, {% endif %}{% endfor %} · przerwa: {{ dzien.przerwa }} min</p>{% endif %}
+          {% if dzien.zakresy %}<p class="podpowiedz">Zaznaczone w tym dniu: {% for zakres in dzien.zakresy %}<strong>{{ zakres.od }}–{{ zakres.do }}</strong> (lekcje: {{ zakres.sloty|join:", " }}){% if not forloop.last %}, {% endif %}{% endfor %} · przerwa: {{ dzien.przerwa }} min</p>{% endif %}
           <div class="zakres-pola">
             <label>pracuję od
               <select class="zakres-od">
