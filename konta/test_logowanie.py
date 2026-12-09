@@ -3123,7 +3123,8 @@ class PelneGodzinyMojTydzienTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'value="06:00"')
         self.assertContains(r, 'value="07:00"')
-        self.assertContains(r, 'value="22:00"')
+        self.assertContains(r, 'value="21:00"')
+        self.assertNotContains(r, 'value="22:00"')
         self.assertNotContains(r, 'value="07:30"')
         self.assertNotContains(r, 'value="05:30"')
 

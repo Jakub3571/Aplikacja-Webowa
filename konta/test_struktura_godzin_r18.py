@@ -79,13 +79,14 @@ class ZaznaczZakresR18Tests(StrukturaGodzinR18Baza):
     def test_przed_6_odrzucone(self):
         self.assertEqual(self._zakres('5:00', '10:00').status_code, 400)
 
-    def test_do_powyzej_22_odrzucone(self):
+    def test_do_powyzej_21_odrzucone(self):
+        self.assertEqual(self._zakres('6:00', '22:00').status_code, 400)
         self.assertEqual(self._zakres('6:00', '23:00').status_code, 400)
-        self.assertEqual(self._zakres('21:30', '22:00').status_code, 400)
+        self.assertEqual(self._zakres('20:30', '21:00').status_code, 400)
 
     def test_brzegowe_zakresy_przechodza(self):
-        self.assertEqual(self._zakres('6:00', '22:00').status_code, 200)
-        self.assertEqual(self._zakres('21:00', '22:00').status_code, 200)
+        self.assertEqual(self._zakres('6:00', '21:00').status_code, 200)
+        self.assertEqual(self._zakres('20:00', '21:00').status_code, 200)
 
     def test_odznaczenie_starego_zakresu_dozwolone(self):
         # legacy: da się usunąć nawet zakres spoza nowych zasad (np. 19:45–23:30)
@@ -96,11 +97,11 @@ class ZaznaczZakresR18Tests(StrukturaGodzinR18Baza):
 class SiatkaMojTydzienR18Tests(StrukturaGodzinR18Baza):
     """„Mój tydzień”: lista od–do tylko pełne godziny 6:00–22:00; kafelki dnia 6:00–21:00."""
 
-    def test_moj_tydzien_godziny_tylko_pelne_6_22(self):
+    def test_moj_tydzien_godziny_tylko_pelne_6_21(self):
         r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/')
         self.assertEqual(r.status_code, 200)
         godziny = r.context['godziny']
-        self.assertEqual(godziny, [f'{h:02d}:00' for h in range(6, 23)])
+        self.assertEqual(godziny, [f'{h:02d}:00' for h in range(6, 22)])
         self.assertFalse(any(g.endswith(':30') for g in godziny))
 
     def test_kafelki_dnia_tylko_pelne_6_21(self):
@@ -141,8 +142,8 @@ class CykliczneR18Tests(StrukturaGodzinR18Baza):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.context['godziny'], [f'{h:02d}:00' for h in range(6, 22)])
 
-    def test_slot_przed_6_i_po_21_pominiety(self):
-        for g in ('5:00', '21:30', '23:00'):
+    def test_slot_przed_6_i_po_20_pominiety(self):
+        for g in ('5:00', '20:30', '21:30', '23:00'):
             self._post_cykliczna(1, g)
         self.assertFalse(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).exists())
 
@@ -168,11 +169,11 @@ class PrzesunLekcjeGodzinyR18Tests(StrukturaGodzinR18Baza):
             'nowy_dzien': self.jutro.isoformat(), 'nowa_godzina': godzina,
         })
 
-    def test_godzina_spoza_6_21_odrzucona(self):
-        for g in ('5:00', '22:00', '23:30'):
+    def test_godzina_spoza_6_20_odrzucona(self):
+        for g in ('5:00', '20:30', '22:00', '23:30'):
             r = self._przesun(g)
             self.assertEqual(r.status_code, 400, g)
-            self.assertIn('6:00-21:00', r.json()['blad'])
+            self.assertIn('poza godzinami pracy', r.json()['blad'])
         self.lekcja.refresh_from_db()
         self.assertEqual(timezone.localtime(self.lekcja.data).time(), time(16, 0))
 
@@ -190,7 +191,8 @@ class ZakresyDniaObciecieR18Tests(StrukturaGodzinR18Baza):
             nauczyciel=self.nauczyciel, data_od=dzien, data_do=dzien,
             godzina_od=time(6, 0), godzina_do=time(23, 30))  # legacy zakres do 23:30
         zakresy = _zakresy_dnia(self.nauczyciel, dzien)
-        self.assertEqual(zakresy, [(datetime.combine(dzien, time(6, 0)), datetime.combine(dzien, time(22, 0)))])
+        self.assertEqual(zakresy, [(datetime.combine(dzien, time(6, 0)), datetime.combine(dzien, time(21, 0)))])
+
 
     def test_wolne_godziny_nie_wychodza_poza_6_21(self):
         dzien = self.jutro
@@ -202,6 +204,6 @@ class ZakresyDniaObciecieR18Tests(StrukturaGodzinR18Baza):
         for h in wolne:
             t = datetime.strptime(h, '%H:%M').time()
             self.assertGreaterEqual(t, time(6, 0), h)
-            self.assertLessEqual(t, time(21, 0), h)  # koniec lekcji max 22:00
+            self.assertLessEqual(t, time(20, 0), h)  # ostatni start 20:00...
             self.assertLessEqual(
-                (datetime.combine(dzien, t) + timedelta(minutes=60)).time(), time(22, 0), h)
+                (datetime.combine(dzien, t) + timedelta(minutes=60)).time(), time(21, 0), h)  # ...koniec max 21:00
