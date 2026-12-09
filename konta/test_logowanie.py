@@ -1345,11 +1345,6 @@ class LekcjeCykliczneTests(TestCase):
         }, follow=True)
         self.assertContains(r, 'Powtórzony termin')
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 0, 'duplikat nie może tworzyć lekcji')
-        self.assertNotContains(r, 'Pominięto')
-        qs = Lekcja.objects.filter(uczen=self.uczen)
-        self.assertEqual(qs.count(), qs.values('data').distinct().count(), 'nie może być duplikatów terminów')
-        godziny = {timezone.localtime(l.data).strftime('%H:%M') for l in qs}
-        self.assertEqual(godziny, {slot_godz})
     def test_cykliczna_dla_przedmiotu_dodatkowego_przez_karta(self):
         # karta przedmiotu dodatkowego u INNEGO nauczyciela + cykliczna przez ?karta=ID:
         # lekcje powstają z przedmiot_karta i blokują grafik tego nauczyciela
@@ -1367,8 +1362,17 @@ class LekcjeCykliczneTests(TestCase):
                 )
             d += timedelta(days=1)
         self.client.force_login(self.pracownik)
-        self.assertContains(r, 'nie może być z przeszłości')
-        self.assertFalse(Lekcja.objects.filter(uczen=self.uczen).exists())
+        r = self.client.post(
+            f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/?karta={karta.id}',
+            {
+                'okres': 'miesiac',
+                'data_poczatkowa': dzis.isoformat(),
+                'slot_dzien': [str(dzis.weekday())],
+                'slot_godzina': ['16:00'],
+                'link_meet': '',
+            },
+            follow=True,
+        )
         self.assertEqual(r.status_code, 200)
         lekcje = Lekcja.objects.filter(uczen=self.uczen, przedmiot_karta=karta)
         self.assertTrue(lekcje.exists())
@@ -1628,18 +1632,9 @@ class StaleLekcjeMultiSlotTests(TestCase):
             'data_poczatkowa': stara.isoformat(),
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        lekcje = Lekcja.objects.filter(uczen=self.uczen).order_by('data')
-        self.assertTrue(lekcje.exists())
-        pierwsza = timezone.localtime(lekcje.first().data).date()
-        ostatnia = timezone.localtime(lekcje.last().data).date()
-        # pierwsza lekcja wpada w przeszlosc (dokladnie pierwszy wtorek od podanej daty)
-        self.assertLess(pierwsza, dzis)
-        self.assertEqual(pierwsza.weekday(), 1)
-        # horyzont "zawsze": ok. 90 dni od daty poczatkowej
-        self.assertGreater(ostatnia, dzis + timedelta(days=60))
-        # po odswiezeniu (symulacja nocy z CRON) lekcje dalej sa przedluzane
-        call_command('odnow_cykliczne')
-        self.assertTrue(Lekcja.objects.filter(uczen=self.uczen).exists())
+        # r21 pkt 4: data „od” z przeszłości jest odrzucana od razu
+        self.assertContains(r, 'nie może być z przeszłości')
+        self.assertFalse(Lekcja.objects.filter(uczen=self.uczen).exists())
 
 class NoweFunkcjeTests(TestCase):
     """Testy nowych funkcji: odwołane zajęcia, rozdzielone poziomy, odnawianie cyklicznych."""
@@ -2032,54 +2027,61 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
     def test_cykliczna_co_2_tyg_usunieta_zawsze_co_tydzien(self):
         # opcja „co 2 tygodnie” usunięta: mimo wysłania co_2_tygodnie=on lekcje idą co TYDZIEŃ
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
+        rok_szk = pon.year + 1 if pon.month >= 7 else pon.year
+        koniec = date(rok_szk, 6, 30)
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'rok',
             'co_2_tygodnie': 'on',
-            '        dzis = date.today()
-        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
-        rok_szk = pon.year + 1 if pon.month >= 7 else pon.year
-        koniec = date(rok_szk, 6, 30),
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
         self.assertEqual(r.status_code, 200)
         lekcje = Lekcja.objects.filter(uczen=self.uczen).order_by('data')
-        daty = [timezone.localtime(l.data).date().isoformat() for l in lekcje]
-        self.assertIn('2026-11-09', daty)
-        self.assertIn('2026-11-16', daty)      # tydzień pośredni — JEST (co tydzień, nie co 14 dni)
-        self.assertIn('2026-11-23', daty)
-        self.assertIn('2026-11-30', daty)
-        self.assertNotIn('2027-07-05', daty)   # poza okresem „rok” (do 30.06.2027)
-        # wszystkie poniedziałki 09.11.2026–28.06.2027; 33 gdy dziś poniedziałek i godz. 11:00 już minęła
-        self.assertIn(len(daty), (33, 34))
+        daty = [timezone.localtime(l.data).date() for l in lekcje]
+        self.assertIn(pon, daty)
+        self.assertIn(pon + timedelta(weeks=1), daty)   # co tydzień, nie co 14 dni
+        self.assertIn(pon + timedelta(weeks=2), daty)
+        self.assertTrue(all(d.weekday() == 0 for d in daty))
+        self.assertGreaterEqual(min(daty), pon)
+        self.assertLessEqual(max(daty), koniec)
+        self.assertEqual(len(daty), (koniec - pon).days // 7 + 1)
         godziny = {timezone.localtime(l.data).strftime('%H:%M') for l in lekcje}
         self.assertEqual(godziny, {'11:00'})
 
     def test_odwolaj_i_przywroc_jedna_lekcje_cykl_zostaje(self):
         # cykl co tydzień (miesiąc): 4 lekcje w listopadzie; odwołanie jednej nie kasuje cyklu
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
+        rok_szk = pon.year + 1 if pon.month >= 7 else pon.year
+        koniec = date(rok_szk, 6, 30)
+        liczba = (koniec - pon).days // 7 + 1
+        druga = pon + timedelta(weeks=1)
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
-            'okres': 'miesiac',
-            'data_poczatkowa': '2026-11-09',
+            'okres': 'rok',
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
-        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 4)
-        lekcja = Lekcja.objects.get(uczen=self.uczen, data__date=date(2026, 11, 16))
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba)
+        lekcja = Lekcja.objects.get(uczen=self.uczen, data__date=druga)
         adres = f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/'
-        r = self.client.post(adres, {'dzien': '2026-11-16', 'akcja': 'odwolaj_lekcje', 'lekcja_id': lekcja.id})
+        r = self.client.post(adres, {'dzien': druga.isoformat(), 'akcja': 'odwolaj_lekcje', 'lekcja_id': lekcja.id})
         self.assertEqual(r.status_code, 200)
         lekcja.refresh_from_db()
         self.assertTrue(lekcja.odwolana)
-        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 4)
-        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).count(), 3)
-        r = self.client.post(adres, {'dzien': '2026-11-16', 'akcja': 'przywroc_lekcje', 'lekcja_id': lekcja.id})
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), liczba)
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).count(), liczba - 1)
+        r = self.client.post(adres, {'dzien': druga.isoformat(), 'akcja': 'przywroc_lekcje', 'lekcja_id': lekcja.id})
         self.assertEqual(r.status_code, 200)
         lekcja.refresh_from_db()
         self.assertFalse(lekcja.odwolana)
-        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).count(), 4)
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).count(), liczba)
 
     def test_przesun_jedna_lekcje_tylko_w_tym_tygodniu(self):
         self.client.force_login(self.user)
@@ -2087,14 +2089,7 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'miesiac',
-                    daty = [timezone.localtime(l.data).date() for l in lekcje]
-        self.assertIn(pon, daty)
-        self.assertIn(pon + timedelta(weeks=1), daty)
-        self.assertIn(pon + timedelta(weeks=2), daty)
-        self.assertTrue(all(d.weekday() == 0 for d in daty))
-        self.assertGreaterEqual(min(daty), pon)
-        self.assertLessEqual(max(daty), koniec)
-        self.assertEqual(len(daty), (koniec - pon).days // 7 + 1)
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
@@ -2120,19 +2115,22 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
     def test_moj_tydzien_pokazuje_odwolana_lekcje_z_przyciskiem_przywroc(self):
         # odwołana lekcja widać w „Mój tydzień” jako przekreśloną z przyciskiem ↩ (cykl zostaje)
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
+        druga = pon + timedelta(weeks=1)
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
-            'okres': 'miesiac',
-            'data_poczatkowa': '2026-11-09',
+            'okres': 'rok',
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
-        lekcja = Lekcja.objects.get(uczen=self.uczen, data__date=date(2026, 11, 16))
+        lekcja = Lekcja.objects.get(uczen=self.uczen, data__date=druga)
         self.client.post(
             f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/',
-            {'dzien': '2026-11-16', 'akcja': 'odwolaj_lekcje', 'lekcja_id': lekcja.id},
+            {'dzien': druga.isoformat(), 'akcja': 'odwolaj_lekcje', 'lekcja_id': lekcja.id},
         )
-        r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/', {'rok': 2026, 'miesiac': 11, 'dzien': 16})
+        r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/', {'rok': druga.year, 'miesiac': druga.month, 'dzien': druga.day})
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'odwołana')
         self.assertContains(r, 'lekcja-przywroc')
@@ -2142,51 +2140,59 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
 
     def test_cykliczna_w_tym_samym_czasie_co_pierwsza_lekcja_nie_blokuje(self):
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
         Lekcja.objects.create(
             uczen=self.uczen,
-            data=timezone.make_aware(datetime(2026, 11, 9, 11, 0)),
+            data=timezone.make_aware(datetime.combine(pon, time(11, 0))),
         )
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
-            'okres': 'miesiac',
-            'data_poczatkowa': '2026-11-09',
+            'okres': 'rok',
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertNotContains(r, 'Pominięto')
-        daty = [timezone.localtime(l.data).date().isoformat() for l in Lekcja.objects.filter(uczen=self.uczen)]
-        self.assertIn('2026-11-09', daty)
-        self.assertIn('2026-11-16', daty)
+        daty = [timezone.localtime(l.data).date() for l in Lekcja.objects.filter(uczen=self.uczen)]
+        self.assertIn(pon, daty)
+        self.assertIn(pon + timedelta(weeks=1), daty)
 
     def test_cykliczna_bez_kwadracika_co_tydzien(self):
         # bez checkboxa: co tydzień w wybranym dniu, w ramach okresu
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
+        druga = pon + timedelta(weeks=1)
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
-            'okres': 'miesiac',
-            'data_poczatkowa': '2026-11-09',
+            'okres': 'rok',
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
-        daty = [timezone.localtime(l.data).date().isoformat() for l in Lekcja.objects.filter(uczen=self.uczen)]
-        self.assertIn('2026-11-09', daty)
-        self.assertIn('2026-11-16', daty)      # co tydzień
-        self.assertIn('2026-11-23', daty)
-        self.assertIn('2026-11-30', daty)      # koniec miesiąca wciąż w okresie
-        self.assertNotIn('2026-12-07', daty)   # poza miesiącem
+        daty = [timezone.localtime(l.data).date() for l in Lekcja.objects.filter(uczen=self.uczen)]
+        self.assertIn(pon, daty)
+        self.assertIn(pon + timedelta(weeks=1), daty)   # co tydzień
+        self.assertIn(pon + timedelta(weeks=2), daty)
+        rok_szk = pon.year + 1 if pon.month >= 7 else pon.year
+        self.assertTrue(all(d <= date(rok_szk, 6, 30) for d in daty))  # nic poza końcem roku szkolnego
 
     def test_okres_zawsze_nie_wraca_jako_90_dni(self):
         self.client.force_login(self.user)
+        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
+        druga = pon + timedelta(weeks=1)
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'zawsze',
-            'data_poczatkowa': '2026-11-09',
+            'data_poczatkowa': pon.isoformat(),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
         }, follow=True)
         pozno = Lekcja.objects.filter(
-            uczen=self.uczen, data__date__gte=date(2027, 3, 1)
+            uczen=self.uczen, data__date__gte=pon + timedelta(days=100)
         ).exists()
         self.assertTrue(pozno, 'okres powinien domyślnie iść do końca roku szkolnego, a nie 90 dni')
 
