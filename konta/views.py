@@ -1039,6 +1039,38 @@ def _kontekst_dostepnosci(request):
             cache.set(klucz, wynik, 60)
     return wynik
 
+@login_required
+def godziny_zakresu(request):
+    """AJAX (r21 pkt 2): godziny wolne we WSZYSTKICH pasujących dniach zakresu od–do
+    (przecięcie wolnych godzin ze wszystkich tygodni) — filtr listy godzin w 🔁."""
+    if not (czy_szef(request.user) or czy_koordynator(request.user) or getattr(request.user, 'nauczyciel_id', None)):
+        return JsonResponse({'blad': 'Brak uprawnień.'}, status=403)
+    try:
+        nauczyciel = Nauczyciel.objects.get(pk=int(request.GET.get('nauczyciel', '')), aktywny=True)
+    except (ValueError, Nauczyciel.DoesNotExist):
+        return JsonResponse({'godziny': []})
+    try:
+        dzien_tyg = int(request.GET.get('dzien', ''))
+        od = date.fromisoformat(request.GET.get('od', ''))
+        do = date.fromisoformat(request.GET.get('do', ''))
+    except ValueError:
+        return JsonResponse({'godziny': []})
+    if do < od:
+        od, do = do, od
+    do = min(do, od + timedelta(days=370))
+    uczen_txt = request.GET.get('uczen', '')
+    pomijaj = int(uczen_txt) if uczen_txt.isdigit() else None
+    wspolne = None
+    d = od
+    while d <= do:
+        if d.weekday() == dzien_tyg:
+            godz = set(wolne_godziny_nauczyciela(nauczyciel, d, pomijaj_uczen_id=pomijaj))
+            wspolne = godz if wspolne is None else (wspolne & godz)
+            if not wspolne:
+                break
+        d += timedelta(days=1)
+    dni_cyk = sorted({t.data_od.weekday() for t in Dostepnosc.objects.filter(nauczyciel=nauczyciel, cykliczny=True)})
+    return JsonResponse({'godziny': sorted(wspolne or []), 'dzien': dzien_tyg, 'dni_cykliczne': dni_cyk})
 
 @login_required
 def korepetytorzy_dane(request):
@@ -2533,7 +2565,7 @@ def kalendarz_dane(request, nauczyciel_id):
             return JsonResponse({'blad': 'Nie można dodawać godzin w przeszłości — wybierz dzień od dzisiaj w przód.'}, status=400)
         if not odznaczyc and (start.minute != 0 or koniec_zakresu.minute != 0
                                or start < time(6, 0) or koniec_zakresu > time(21, 0)):
-            return JsonResponse({'blad': 'Zakres "od-do" tylko pelne godziny: od 6:00, do maks. 21:00 (bez :30, nic przed 6:00).'}, status=400)
+            return JsonResponse({'blad': 'Zakres „od–do”: tylko pełne godziny, od 6:00 do 21:00 (bez :30, nic przed 6:00).'}, status=400)
         # zawsze co tydzień (bez opcji „nie” i „co 2 tygodnie”) — decyzja szefa
         cykliczny = not odznaczyc
         okres = 1
@@ -3216,6 +3248,11 @@ def lekcje(request):
     ostatnie_map = {}
     for l in Lekcja.objects.filter(uczen_id__in=ids_uczniow, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data'):
         ostatnie_map.setdefault(l.uczen_id, l)
+    # r21 pkt 6: odwołana PRZYSZŁA lekcja też liczy się jako „ostatnia” — uczeń od razu
+    # ląduje w „Nie odbyła się” z dopiskiem „lekcja odwołana”, a nie w „Nowi”
+    for l in Lekcja.objects.filter(uczen_id__in=ids_uczniow, odwolana=True, data__gte=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data'):
+        if l.uczen_id not in ostatnie_map or l.data > ostatnie_map[l.uczen_id].data:
+            ostatnie_map[l.uczen_id] = l
     przyszle_map = {}
     for l in Lekcja.objects.filter(uczen_id__in=ids_uczniow, odwolana=False, data__gte=teraz).order_by('data'):
         przyszle_map.setdefault(l.uczen_id, l)
@@ -3926,6 +3963,7 @@ def moj_tydzien(request, nauczyciel_id=None):
                 'od': s.strftime('%H:%M'), 'do': e.strftime('%H:%M'),
                 'ostatnia': ostatnia.strftime('%H:%M'),
                 'koniec': (ostatnia + timedelta(minutes=GODZINA_LEKCJI)).strftime('%H:%M'),
+                'sloty': [t.strftime('%H:%M') for t in (wolne_w_zakresie or sloty_z)],
                 'cykliczny': bool(cyk_sloty),
                 'okres': cyk_sloty[0].cykliczny_okres if cyk_sloty else 1,
             })
@@ -4261,7 +4299,8 @@ def umow_lekcje_cykliczna(request, uczen_id):
     blokada terminów u korepetytora i e-mail z linkiem Meet do rodzica.
     Przełącznik przedmiotu: główny (bez karta) lub dodatkowy (?karta=ID)."""
     uczen = get_object_or_404(Uczen, pk=uczen_id)
-    if not czy_szef(request.user) and uczen.umowil_id != request.user.id:
+    # r21 pkt 5: dostęp ma też koordynator (tak jak przy odwoływaniu/przesuwaniu lekcji)
+    if not (czy_szef(request.user) or czy_koordynator(request.user)) and uczen.umowil_id != request.user.id:
         raise PermissionDenied
 
     # aktywny przedmiot: główny lub dodatkowy (karta); przy POST bierzemy wybór
@@ -4313,6 +4352,13 @@ def umow_lekcje_cykliczna(request, uczen_id):
             data_koncowa = date.fromisoformat(request.POST.get('data_do', ''))
         except ValueError:
             data_koncowa = None
+        # r21 pkt 4: „od” najwcześniej dziś, „do” najpóźniej 30.06 bieżącego roku szkolnego
+        dzis = date.today()
+        if data_poczatkowa < dzis:
+            messages.error(request, f'Data „od” nie może być z przeszłości — najwcześniej dziś ({dzis:%d.%m.%Y}).')
+            return redirect('lekcja_cykliczna', uczen_id=uczen.id)
+        rok_szkolny = data_poczatkowa.year + 1 if data_poczatkowa.month >= 7 else data_poczatkowa.year
+        max_do = date(rok_szkolny, 6, 30)
         if data_koncowa and data_koncowa < data_poczatkowa:
             messages.error(request, 'Data „do” nie może być wcześniejsza niż data „od”.')
             return redirect('lekcja_cykliczna', uczen_id=uczen.id)
@@ -4320,6 +4366,9 @@ def umow_lekcje_cykliczna(request, uczen_id):
             od_dnia, do_dnia = data_poczatkowa, data_koncowa
         else:
             od_dnia, do_dnia = okres_dat(okres, data_poczatkowa)
+        if do_dnia > max_do:
+            messages.error(request, f'Data „do” najpóźniej {max_do:%d.%m.%Y} (koniec roku szkolnego).')
+            return redirect('lekcja_cykliczna', uczen_id=uczen.id)
         sloty_raw = request.POST.getlist('slot_dzien')
         godziny_raw = request.POST.getlist('slot_godzina')
         sloty = []
@@ -4333,24 +4382,15 @@ def umow_lekcje_cykliczna(request, uczen_id):
         if not sloty:
             messages.error(request, 'Dodaj min. jeden termin (dzień tygodnia i godzina).')
             return redirect('lekcja_cykliczna', uczen_id=uczen.id)
+        # r21 pkt 3: duplikat tego samego terminu (dzień + godzina) odrzucamy od razu
+        if len({(d, g) for d, g in sloty}) != len(sloty):
+            messages.error(request, 'Powtórzony termin — ten sam dzień tygodnia i godzina występuje dwa razy. Usuń duplikat.')
+            return redirect('lekcja_cykliczna', uczen_id=uczen.id)
 
         # EDYCJA: formularz pokazuje wszystkie obecne sloty ucznia — każda przyszła
         # lekcja tego przedmiotu, której slot (dzień tygodnia + godzina) NIE jest
         # w nowej liście, zostaje ODWOŁANA (nie kasowana — zostaje w historii)
         nowe_sloty = {(dzien_tygodnia, godzina_txt) for dzien_tygodnia, godzina_txt in sloty}
-        qs_stare = Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=timezone.now())
-        if karta:
-            qs_stare = qs_stare.filter(przedmiot_karta=karta)
-        else:
-            qs_stare = qs_stare.filter(przedmiot_karta__isnull=True)
-        odwolane = 0
-        for stara in qs_stare:
-            lok = timezone.localtime(stara.data)
-            if (lok.weekday(), lok.strftime('%H:%M')) not in nowe_sloty:
-                stara.odwolana = True
-                stara.save(update_fields=['odwolana'])
-                odwolane += 1
-                zaloguj_zmiane(request.user, 'odwolano_lekcje', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — odwołano {odwolane} starych terminów (edycja zajęć cyklicznych).', uczen)
         utworzone = 0
         pominiete_konflikt = 0
 
@@ -4391,33 +4431,48 @@ def umow_lekcje_cykliczna(request, uczen_id):
                             )
 
                 dzien += timedelta(days=1)
+# r21 pkt 1: stare terminy odwołujemy tylko gdy utworzono co najmniej jeden nowy
+        odwolane = 0
+        if utworzone:
+            qs_stare = Lekcja.objects.filter(uczen=uczen, odwolana=False, data__gte=timezone.now())
+            if karta:
+                qs_stare = qs_stare.filter(przedmiot_karta=karta)
+            else:
+                qs_stare = qs_stare.filter(przedmiot_karta__isnull=True)
+            for stara in qs_stare:
+                lok = timezone.localtime(stara.data)
+                if (lok.weekday(), lok.strftime('%H:%M')) not in nowe_sloty:
+                    stara.odwolana = True
+                    stara.save(update_fields=['odwolana'])
+                    odwolane += 1
+                    zaloguj_zmiane(request.user, 'odwolano_lekcje', f'{uczen.imie_ucznia} {uczen.nazwisko_rodzica} — odwołano {odwolane} starych terminów (edycja zajęć cyklicznych).', uczen)
+        # r21 pkt 2: ile terminów MIAŁO się zmieścić (wszystkie pasujące dni zakresu)
+        razem = 0
+        d = od_dnia
+        while d <= do_dnia:
+            if d.weekday() in {sl[0] for sl in sloty}:
+                razem += sum(1 for sl in sloty if sl[0] == d.weekday())
+            d += timedelta(days=1)
         if pominiete_konflikt or pominiete_poza_grafikiem:
             komunikaty = []
             if pominiete_konflikt:
                 komunikaty.append(f'{pominiete_konflikt} terminów z konfliktem (nauczyciel ma już wtedy lekcję)')
-            if pominiete_poza_grafikiem: komunikaty.append(f'{pominiete_poza_grafikiem} terminów poza godzinami pracy korepetytora')
+            if pominiete_poza_grafikiem: komunikaty.append(f'{pominiete_poza_grafikiem} terminów, których nie ma w grafiku korepetytora (tej godziny nie ma w „Mój tydzień”)')
 
             if utworzone == 0:
                 messages.error(
                     request,
                     'Nie wpisałem żadnego terminu — ' + ' oraz '.join(komunikaty)
-                    + '. Sprawdź dostępność korepetytora w „Mój tydzień" (dni, w których pracuje).'
-                    + (f' Odwołano {odwolane} starych terminów.' if odwolane else ''),
+                    + '. Sprawdź dostępność korepetytora w „Mój tydzień” (dni, w których pracuje).'
                 )
             else:
                 messages.warning(
                     request,
                     f'Pominięto: ' + ' oraz '.join(komunikaty) + '. '
                                         f'Wpisano {utworzone} terminów do {do_dnia:%d.%m.%Y}.'
-                    + (f' Odwołano {odwolane} starych terminów.' if odwolane else ''),
+                    + (f' Odwołano {odwolane} starych terminów.' if odwolane else '')
+                    + (f' UWAGA: zmieściło się tylko {utworzone} z {razem} terminów — w pozostałych tygodniach korepetytor ma inną dostępność (np. inną przerwę).' if utworzone < razem else ''),
                 )
-        else:
-            messages.success(
-                request,
-                f'Stałe lekcje umówione — wpisano {utworzone} terminów do {do_dnia:%d.%m.%Y}. '
-                'Korepetytor ma zablokowane godziny w kalendarzu.'
-                + (f' Odwołano {odwolane} starych terminów.' if odwolane else ''),
-            )
         # flaga "zajęcia cykliczne" dotyczy ucznia (niezależnie od przedmiotu)
         if utworzone and not uczen.zajecia_cykliczne:
             uczen.zajecia_cykliczne = True

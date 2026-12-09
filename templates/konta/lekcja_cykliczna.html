@@ -106,8 +106,13 @@
       if (!nt || !wyborDnia.value) return;
       var start = kontenerSlotow.dataset.start;
       var data = nastepnaData(parseInt(wyborDnia.value, 10), start);
-      fetch('{% url "korepetytorzy_dane" %}?nauczyciel=' + encodeURIComponent(nt) + '&data=' + encodeURIComponent(data) + '&uczen=' + encodeURIComponent(kontenerSlotow.dataset.uczen || ''), {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      var dataOd = (document.getElementById('id_data_od') || {}).value || start;
+      var dataDo = (document.getElementById('id_data_do') || {}).value || dataOd;
+      fetch('{% url "godziny_zakresu" %}?nauczyciel=' + encodeURIComponent(nt)
+      + '&dzien=' + encodeURIComponent(wyborDnia.value)
+      + '&od=' + encodeURIComponent(dataOd) + '&do=' + encodeURIComponent(dataDo)
+      + '&uczen=' + encodeURIComponent(kontenerSlotow.dataset.uczen || ''), {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
       })
         .then(function (odp) { return odp.json(); })
         .then(function (dane) {
