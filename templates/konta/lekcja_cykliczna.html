@@ -109,9 +109,9 @@
       var dataOd = (document.getElementById('id_data_od') || {}).value || start;
       var dataDo = (document.getElementById('id_data_do') || {}).value || dataOd;
       fetch('{% url "godziny_zakresu" %}?nauczyciel=' + encodeURIComponent(nt)
-      + '&dzien=' + encodeURIComponent(wyborDnia.value)
-      + '&od=' + encodeURIComponent(dataOd) + '&do=' + encodeURIComponent(dataDo)
-      + '&uczen=' + encodeURIComponent(kontenerSlotow.dataset.uczen || ''), {
+        + '&dzien=' + encodeURIComponent(wyborDnia.value)
+        + '&od=' + encodeURIComponent(dataOd) + '&do=' + encodeURIComponent(dataDo)
+        + '&uczen=' + encodeURIComponent(kontenerSlotow.dataset.uczen || ''), {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       })
         .then(function (odp) { return odp.json(); })
@@ -126,21 +126,28 @@
           var dc = dane.dni_cykliczne || [];
           hint.textContent = (dc.indexOf(parseInt(wyborDnia.value, 10)) === -1) ? ' (ten dzień nie jest u korepetytora cykliczny 🔁)' : '';
         }
-          var opcje = '<option value="">— godzina (wolne terminy) —</option>';
+          var opcje = '<option value="">— godzina (wolna we wszystkie dni zakresu) —</option>';
           (dane.godziny || []).forEach(function (g) {
-            opcje += '<option value="' + g.godzina + '">' + g.godzina + '</option>';
+            opcje += '<option value="' + g + '">' + g + '</option>';
           });
           if (!(dane.godziny || []).length) {
-            var niePracuje = (dane.dni_pracy || []).indexOf(parseInt(wyborDnia.value, 10)) === -1;
-            opcje = '<option value="">— ' + (niePracuje
-              ? 'korepetytor nie pracuje w ten dzień tygodnia'
-              : 'brak wolnych godzin ' + dataPl) + ' —</option>';
+            opcje = '<option value="">— brak godzin wolnych we wszystkich tygodniach zakresu —</option>';
           }
           wyborGodziny.innerHTML = opcje;
-          if (biezaca) wyborGodziny.value = biezaca;
+          if (biezaca && (dane.godziny || []).indexOf(biezaca) !== -1) wyborGodziny.value = biezaca;
         })
         .catch(function () {});
     }
+        // r21 pkt 2: zmiana zakresu dat odświeża listy godzin we wszystkich wierszach
+    ['id_data_od', 'id_data_do'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener('change', function () {
+        kontenerSlotow.querySelectorAll('.wiersz-przedmiotu').forEach(function (w) {
+          var sel = w.querySelector('select[name="slot_dzien"]');
+          if (sel && sel.value) odswiezGodzinyWiersza(w);
+        });
+      });
+    });
     document.querySelectorAll('input[name="karta"]').forEach(function (radio) {
       radio.addEventListener('change', function () {
         window.location.search = radio.value ? ('?karta=' + radio.value) : '?';

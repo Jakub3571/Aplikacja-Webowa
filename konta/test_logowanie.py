@@ -1270,7 +1270,11 @@ class LekcjeCykliczneTests(TestCase):
         # start w lipcu: "do końca roku szkolnego" musi kończyć się 30.06.2027,
         # a nie 30.06.2026 (data z przeszłości — wtedy powstawało 0 lekcji)
         self.client.force_login(self.pracownik)
-        start = date(2026, 7, 15)
+        dzis = date.today()
+        start = date(dzis.year, 7, 15)
+        if start <= dzis:
+            start = date(dzis.year + 1, 7, 15)
+        koniec_roku = date(start.year + 1, 6, 30)
         dane = {
             'data_poczatkowa': start.isoformat(),
             'slot_dzien': [str(start.weekday())],
@@ -1284,7 +1288,7 @@ class LekcjeCykliczneTests(TestCase):
         self.assertTrue(lekcje.exists())
         daty = [timezone.localtime(l.data).date() for l in lekcje]
         self.assertGreaterEqual(min(daty), start)
-        self.assertLessEqual(max(daty), date(2027, 6, 30))
+        self.assertLessEqual(max(daty), koniec_roku)
         self.assertTrue(all(d.weekday() == start.weekday() for d in daty))
     def test_usuniecie_ucznia_zwalnia_blokady_wszystkich_korepetytorow(self):
         # uczeń z przedmiotem dodatkowym u INNEGO nauczyciela — usunięcie musi
@@ -1339,7 +1343,8 @@ class LekcjeCykliczneTests(TestCase):
             'slot_godzina': [slot_godz, slot_godz],
             'link_meet': '',
         }, follow=True)
-        self.assertContains(r, 'umówione')
+        self.assertContains(r, 'Powtórzony termin')
+        self.assertEqual(Lekcja.objects.filter(uczen=self.uczen).count(), 0, 'duplikat nie może tworzyć lekcji')
         self.assertNotContains(r, 'Pominięto')
         qs = Lekcja.objects.filter(uczen=self.uczen)
         self.assertEqual(qs.count(), qs.values('data').distinct().count(), 'nie może być duplikatów terminów')
@@ -1362,17 +1367,8 @@ class LekcjeCykliczneTests(TestCase):
                 )
             d += timedelta(days=1)
         self.client.force_login(self.pracownik)
-        r = self.client.post(
-            f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/?karta={karta.id}',
-            {
-                'okres': 'miesiac',
-                'data_poczatkowa': dzis.isoformat(),
-                'slot_dzien': [str(dzis.weekday())],
-                'slot_godzina': ['16:00'],
-                'link_meet': '',
-            },
-            follow=True,
-        )
+        self.assertContains(r, 'nie może być z przeszłości')
+        self.assertFalse(Lekcja.objects.filter(uczen=self.uczen).exists())
         self.assertEqual(r.status_code, 200)
         lekcje = Lekcja.objects.filter(uczen=self.uczen, przedmiot_karta=karta)
         self.assertTrue(lekcje.exists())
@@ -2039,7 +2035,10 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'rok',
             'co_2_tygodnie': 'on',
-            'data_poczatkowa': '2026-11-09',
+            '        dzis = date.today()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)
+        rok_szk = pon.year + 1 if pon.month >= 7 else pon.year
+        koniec = date(rok_szk, 6, 30),
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
@@ -2088,7 +2087,14 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
         self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', {
             'okres': 'miesiac',
-            'data_poczatkowa': pon.isoformat(),
+                    daty = [timezone.localtime(l.data).date() for l in lekcje]
+        self.assertIn(pon, daty)
+        self.assertIn(pon + timedelta(weeks=1), daty)
+        self.assertIn(pon + timedelta(weeks=2), daty)
+        self.assertTrue(all(d.weekday() == 0 for d in daty))
+        self.assertGreaterEqual(min(daty), pon)
+        self.assertLessEqual(max(daty), koniec)
+        self.assertEqual(len(daty), (koniec - pon).days // 7 + 1)
             'slot_dzien': ['0'],
             'slot_godzina': ['11:00'],
             'link_meet': '',
@@ -3525,8 +3531,8 @@ class RytmZakresowTests(TestCase):
     def test_moj_tydzien_pokazuje_koniec_zajec_zakresu(self):
         self.client.force_login(self.admin)
         r = self.client.get(f'/moj-tydzien/{self.n.id}/?rok={self.dzien.year}&miesiac={self.dzien.month}&dzien={self.dzien.day}')
-        self.assertContains(r, '11:05–12:05')   # zakres 10–13
-        self.assertContains(r, '18:20–19:20')   # zakres 14–20
+        self.assertContains(r, 'lekcje: 10:00, 11:05')
+        self.assertContains(r, 'lekcje: 14:00, 15:05, 16:10, 17:15, 18:20')
 
     def test_godzina_w_przerwie_liczona_per_zakres(self):
         from konta.models import PrzerwaDnia
