@@ -3116,12 +3116,16 @@ class PelneGodzinyMojTydzienTests(TestCase):
         self.nauczyciel_user.nauczyciel = self.nauczyciel
         self.nauczyciel_user.save()
 
-    def test_moj_tydzien_pokazuje_godziny_i_polgodziny(self):
+    def test_moj_tydzien_pokazuje_tylko_pelne_godziny_r18(self):
+        # r18: dropdown od-do tylko pelne godziny 6:00-22:00 (bez :30)
         self.client.force_login(self.szef)
         r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/')
         self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'value="06:00"')
         self.assertContains(r, 'value="07:00"')
-        self.assertContains(r, 'value="07:30"')
+        self.assertContains(r, 'value="22:00"')
+        self.assertNotContains(r, 'value="07:30"')
+        self.assertNotContains(r, 'value="05:30"')
 
     def test_kafelki_tylko_pelne_godziny(self):
         self.client.force_login(self.szef)

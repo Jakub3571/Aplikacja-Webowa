@@ -108,17 +108,16 @@ class BazaEtapy(TestCase):
         for x in sloty:
             self.assertLessEqual(x + timedelta(minutes=60), e)
 
-    def test_etap5a_zakres_do_2330_zostaje_2330(self):
+    def test_etap5a_zakres_z_polgodziny_i_po_2200_odrzucony_r18(self):
+        # r18: zakres "od-do" tylko pelne godziny 6:00-22:00 — 19:45-23:30 odrzucone
         dzien = self.dzis + timedelta(days=1)
         r = self.client.post(
             f'/nauczyciele/{self.nauczyciel.id}/kalendarz/dane/',
             {'akcja': 'zaznacz_zakres', 'dzien': dzien.isoformat(),
              'od': '19:45', 'do': '23:30'},
         )
-        self.assertEqual(r.status_code, 200)
-        sloty = Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=dzien)
-        self.assertTrue(sloty.exists())
-        self.assertEqual(max(s.godzina_do for s in sloty), time(23, 30))
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=dzien).exists())
 
     def test_etap5b_godzina_spoza_siatki_6_20_jest_w_choices(self):
         form = FormularzUcznia(

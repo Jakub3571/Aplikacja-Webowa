@@ -339,6 +339,12 @@ def _zakresy_dnia(nauczyciel, dzien):
     for termin in Dostepnosc.objects.filter(nauczyciel=nauczyciel, data_od__lte=dzien, data_do__gte=dzien).order_by('godzina_od'):
         s = datetime.combine(dzien, termin.godzina_od)
         e = datetime.combine(dzien, termin.godzina_do)
+        # r18: praca tylko 6:00-22:00 (lekcja 60 min, ostatni start 21:00) -
+        # stare zakresy spoza tego przedzialu (np. 0:00-6:00 po "przekreceniu" polnocny) obcinamy
+        s = max(s, datetime.combine(dzien, time(6, 0)))
+        e = min(e, datetime.combine(dzien, time(22, 0)))
+        if s >= e:
+            continue
         if zakresy and s <= zakresy[-1][1]:
             zakresy[-1] = (zakresy[-1][0], max(zakresy[-1][1], e))
         else:
@@ -1571,7 +1577,16 @@ def edytuj_ucznia(request, uczen_id):
                     wolne_godziny_nauczyciela(nauczyciel, nowy_start.date(), pomijaj_uczen_id=uczen.id)
                     if nauczyciel else []
                 )
-                if nauczyciel and etykieta not in wolne:
+                if nowy_start.time() < time(6, 0) or nowy_start.time() > time(21, 0):
+                    messages.error(
+                        request,
+                        f'Nie można przesunąć lekcji na {nowy_start:%d.%m.%Y %H:%M} — godziny zajęć to 6:00–21:00. '
+                        'Termin 1. lekcji został bez zmian.',
+                    )
+                    zapisany.pierwsza_lekcja = stary_termin
+                    zapisany.save(update_fields=['pierwsza_lekcja'])
+                    blad_terminu = True
+                elif nauczyciel and etykieta not in wolne:
                     # odrzucamy nowy termin z dokładną przyczyną — stary zostaje bez zmian
                     koniec_lekcji = nowy_start + timedelta(minutes=GODZINA_LEKCJI)
                     w_zakresie = any(
@@ -2413,8 +2428,8 @@ def kalendarz_dane(request, nauczyciel_id):
     if akcja == 'przelacz_godzine':
         etykieta = request.POST.get('godzina', '')
         start = datetime.strptime(etykieta, '%H:%M').time()
-        if start >= time(23, 0):
-            return JsonResponse({'blad': 'Lekcja nie może zaczynać się o 23:00 ani później.'}, status=400)
+        if start.minute != 0 or start < time(6, 0) or start > time(21, 0):
+            return JsonResponse({'blad': 'Godziny pracy zaznaczasz tylko pelne: 6:00-21:00 (bez :30, nic przed 6:00).'}, status=400)
         koniec = (datetime.combine(date.today(), start) + timedelta(minutes=30)).time()
         slot = Dostepnosc.objects.filter(
             nauczyciel=nauczyciel,
@@ -2478,8 +2493,9 @@ def kalendarz_dane(request, nauczyciel_id):
         odznaczyc = request.POST.get('tryb') == 'odznacz'
         if not odznaczyc and dzien_data < timezone.localdate():
             return JsonResponse({'blad': 'Nie można dodawać godzin w przeszłości — wybierz dzień od dzisiaj w przód.'}, status=400)
-        if start >= time(23, 0):
-            return JsonResponse({'blad': 'Lekcja nie może zaczynać się o 23:00 ani później (zakres kończy się o 23:00).'}, status=400)
+        if not odznaczyc and (start.minute != 0 or koniec_zakresu.minute != 0
+                               or start < time(6, 0) or koniec_zakresu > time(22, 0)):
+            return JsonResponse({'blad': 'Zakres "od-do" tylko pelne godziny: od 6:00, do maks. 22:00 (bez :30, nic przed 6:00).'}, status=400)
         # zawsze co tydzień (bez opcji „nie” i „co 2 tygodnie”) — decyzja szefa
         cykliczny = not odznaczyc
         okres = 1
@@ -2734,6 +2750,8 @@ def kalendarz_dane(request, nauczyciel_id):
             nowa_godzina = datetime.strptime(request.POST.get('nowa_godzina', ''), '%H:%M').time()
         except ValueError:
             return JsonResponse({'blad': 'Nieprawidłowy nowy termin (dzień RRRR-MM-DD, godzina GG:MM, np. 14:30).'}, status=400)
+        if nowa_godzina < time(6, 0) or nowa_godzina > time(21, 0):
+            return JsonResponse({'blad': f'Godzina {nowa_godzina:%H:%M} jest poza godzinami pracy 6:00-21:00.'}, status=400)
         stara = timezone.localtime(lekcja.data)
         pon = stara.date() - timedelta(days=stara.date().weekday())
         if not (pon <= nowy_dzien <= pon + timedelta(days=6)):
@@ -2832,7 +2850,7 @@ def kalendarz_dane(request, nauczyciel_id):
                 sloty_przerwy.add(etykieta_przerwy)
             kursor += timedelta(hours=1)
     kafelki = []
-    for h in range(6, 21):
+    for h in range(6, 22):
         for m in (0,):
             etykieta = f'{h:02d}:{m:02d}'
             kafelki.append({
@@ -3884,8 +3902,8 @@ def moj_tydzien(request, nauczyciel_id=None):
             'dzisiaj': dzien == dzisiaj,
         })
 
-    # pełne i pół godziny — zakres „od–do” można ustawić też na :30
-    godziny = [f'{h:02d}:{m:02d}' for h in range(6, 22) for m in (0, 30)]
+    # r18: tylko pelne godziny 6:00-22:00 ("do" może być 22:00, żeby weszła ostatnia lekcja 21:00-22:00)
+    godziny = [f'{h:02d}:00' for h in range(6, 23)]
 
     return render(request, 'konta/moj_tydzien.html', {
         'czy_szef': czy_szef(request.user),
@@ -4290,6 +4308,9 @@ def umow_lekcje_cykliczna(request, uczen_id):
                 godzina = datetime.strptime(godzina_txt, '%H:%M').time()
             except ValueError:
                 continue
+            if godzina < time(6, 0) or godzina > time(21, 0):
+                pominiete_poza_grafikiem += 1
+                continue
             dzien = od_dnia
             while dzien <= do_dnia:
                 if dzien.weekday() == dzien_tygodnia:
@@ -4391,7 +4412,7 @@ def umow_lekcje_cykliczna(request, uczen_id):
         'karta': karta,
         'przedmioty_ucznia': list(uczen.przedmioty_ucznia.all()),
         'biezacy_link_meet': (karta.link_meet if karta else uczen.link_meet) or '',
-        'godziny': [f'{h:02d}:00' for h in range(6, 24)],
+        'godziny': [f'{h:02d}:00' for h in range(6, 22)],
         'dzisiaj': date.today().isoformat(),
         'domyslny_koniec': (date.today() + timedelta(days=92)).isoformat(),
         'nauczyciel_id': nauczyciel.id if nauczyciel else '',      
@@ -4906,6 +4927,8 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
             nowa_godzina = datetime.strptime(src_godzina, '%H:%M').time()
         except ValueError:
             return False, 'Wybierz nowy dzień i godzinę (zgłoszenie nie zawiera poprawnego terminu).'
+        if nowa_godzina < time(6, 0) or nowa_godzina > time(21, 0):
+            return False, f'Godzina {nowa_godzina:%H:%M} jest poza godzinami pracy 6:00-21:00.'
         stara = timezone.localtime(lekcja.data)
         pon = stara.date() - timedelta(days=stara.date().weekday())
         if not (pon <= nowy_dzien <= pon + timedelta(days=6)):
