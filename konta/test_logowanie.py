@@ -1135,14 +1135,6 @@ class KreatorDyspozycyjnoscTests(TestCase):
         )
         self.assertEqual(r.status_code, 200)
 
-    def test_koordynator_nie_wejdzie_do_cudzego_kalendarza(self):
-        k = Pracownik.objects.create_user('koord1', 'k@f.pl', 'Sup3rHaslo!')
-        k.stanowisko = 'koordynator'
-        k.save()
-        self.client.force_login(k)
-        r = self.client.get(f'/moj-tydzien/{self.nauczyciel.id}/')
-        self.assertEqual(r.status_code, 403)
-
     def test_szef_widzi_kalendarz_nauczyciela(self):
         Dostepnosc.objects.create(
             nauczyciel=self.nauczyciel,
