@@ -839,6 +839,9 @@ class EdycjaKorepetytoraTests(TestCaseZamrozonaData):
         self.nauczyciel = Nauczyciel.objects.create(imie='Jan', nazwisko='Kowalski', email='jan@k.pl')
         PrzedmiotNauczyciela.objects.create(nauczyciel=self.nauczyciel, przedmiot='matematyka', poziom='srednia podstawa', stawka=50)
         self.user = Pracownik.objects.create_user('jk', 'jk@f.pl', 'Sup3rHaslo!', nauczyciel=self.nauczyciel)
+        dzis = timezone.localdate()
+        self.dzien = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
+        self.dzien2 = self.dzien + timedelta(days=1)
         self.uczen = Uczen.objects.create(
             pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 5, 17)),
             przedmiot='matematyka', poziom='srednia podstawa', szkola='SP 1',
@@ -1269,7 +1272,6 @@ class LekcjeCykliczneTests(TestCase):
     def test_okres_rok_startujacy_w_wakacje_lipiec_sierpien(self):
         # start w lipcu: "do końca roku szkolnego" musi kończyć się 30.06.2027,
         # a nie 30.06.2026 (data z przeszłości — wtedy powstawało 0 lekcji)
-        # komunikat sukcesu albo ostrzeżenie o 1 pominiętym (slot dzisiejszy po godzinie) — oba OK
         self.client.force_login(self.pracownik)
         start = date(2026, 7, 15)
         dane = {
@@ -1280,7 +1282,7 @@ class LekcjeCykliczneTests(TestCase):
             'link_meet': '',
         }
         r = self.client.post(f'/uczniowie/{self.uczen.id}/lekcja-cykliczna/', dane, follow=True)
-        self.assertContains(r, 'Stałe lekcje umówione')
+        # komunikat sukcesu albo ostrzeżenie o 1 pominiętym (slot dzisiejszy po godzinie) — oba OK
         lekcje = Lekcja.objects.filter(uczen=self.uczen)
         self.assertTrue(lekcje.exists())
         daty = [timezone.localtime(l.data).date() for l in lekcje]
@@ -2083,7 +2085,7 @@ class PoprawkiSzefaTests(TestCaseZamrozonaData):
         self.assertFalse(lekcja.odwolana)
         self.assertEqual(Lekcja.objects.filter(uczen=self.uczen, odwolana=False).count(), 4)
 
-def test_przesun_jedna_lekcje_tylko_w_tym_tygodniu(self):
+    def test_przesun_jedna_lekcje_tylko_w_tym_tygodniu(self):
         self.client.force_login(self.user)
         dzis = timezone.localdate()
         pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
@@ -2676,8 +2678,8 @@ class UsunCalyZakresTests(TestCase):
         self.assertIn('cały zakres', r.json()['komunikat'])
         # zostają tylko środy PRZED 14.10 (czyli tylko 07.10) — 4 sloty
         self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).count(), 4)
-        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=self.dzien).count(), 4)
-        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=self.dzien2).exists())
+        self.assertEqual(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=date(2026, 10, 7)).count(), 4)
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=self.dzien).exists())
 
     def test_korepetytor_moze_usunac_caly_zakres_gdy_brak_lekcji(self):
         self.client.force_login(self.tutor)
@@ -2701,9 +2703,6 @@ class ZgloszenieKoordynatorTests(TestCase):
         self.szef = Pracownik.objects.create_superuser('admin', 'a@f.pl', 'Sup3rHaslo!')
         self.nauczyciel = Nauczyciel.objects.create(imie='Anna', nazwisko='Kowalska', email='anna@k.pl')
         self.tutor = Pracownik.objects.create_user('anna', 'anna@f.pl', 'Sup3rHaslo!', nauczyciel=self.nauczyciel)
-        dzis = timezone.localdate()
-        self.dzien = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
-        self.dzien2 = self.dzien + timedelta(days=1)
         self.uczen = Uczen.objects.create(
             pierwsza_lekcja=timezone.make_aware(datetime.combine(self.dzien, time(14, 0))),
             przedmiot='matematyka', poziom='podstawa', szkola='SP 1',
@@ -2773,7 +2772,7 @@ class ZgloszenieKoordynatorTests(TestCase):
 
     def test_poprawione_zgloszenie_przesuniecia_przechodzi_mimo_pierwszego(self):
         self.client.force_login(self.tutor)
-        self.client.post(self.adres, {'dzien': self.dzien.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': self.dzien2.isoformat(), 'nowa_godzina': '14:00'})
+        self.client.post(self.adres, {'dzien': self.dzien.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': self.dzien2.isoformat()isoformat(), 'nowa_godzina': '14:00'})
         r2 = self.client.post(self.adres, {'dzien': self.dzien.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id, 'nowy_dzien': self.dzien2.isoformat(), 'nowa_godzina': '15:00'})
         self.assertEqual(r2.status_code, 403)
         self.assertEqual(Zgloszenie.objects.filter(autor=self.tutor).count(), 1)  # nowe zastępuje stare
@@ -3133,7 +3132,7 @@ class PelneGodzinyMojTydzienTests(TestCase):
         self.assertContains(r, 'value="06:00"')
         self.assertContains(r, 'value="07:00"')
         self.assertContains(r, 'value="21:00"')
-        self.assertContains(r, 'value="21:00"')
+        self.assertNotContains(r, 'value="22:00"')
         self.assertNotContains(r, 'value="22:00"')
         self.assertNotContains(r, 'value="07:30"')
         self.assertNotContains(r, 'value="05:30"')

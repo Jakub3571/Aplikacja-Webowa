@@ -78,13 +78,13 @@ class UsunCalyZakresTylkoTenDzienTests(Runda2Bazowa):
 
     def test_szef_usuwa_tylko_srody_od_dnia_w_przod(self):
         self.client.force_login(self.szef)
-        r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'usun_caly_zakres', 'od': '14:00', 'do': '16:00'})
+        r = self.client.post(self.adres, {'dzien': self.dzien.isoformat(), 'akcja': 'usun_caly_zakres', 'od': '14:00', 'do': '16:00'})
         self.assertEqual(r.status_code, 200)
         # środy od 14.10 w przód zniknęły...
-        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=date(2026, 10, 14), data_od__week_day=4).exists())
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=self.dzien, data_od__week_day=4).exists())
         # ...a wtorki 14:00–16:00 zostały nietknięte (także po 14.10)
         self.assertTrue(Dostepnosc.objects.filter(
-            nauczyciel=self.nauczyciel, data_od__gte=date(2026, 10, 14), data_od__week_day=3,
+            nauczyciel=self.nauczyciel, data_od__gte=self.dzien, data_od__week_day=3,
             godzina_od=time(14, 0),
         ).exists())
         # środa PRZED 14.10 też zostaje
@@ -94,13 +94,13 @@ class UsunCalyZakresTylkoTenDzienTests(Runda2Bazowa):
         zg = Zgloszenie.objects.create(
             autor=self.tutor, kategoria='zajęcia', tresc='x', strona='/moj-tydzien/',
             dane={'akcja': 'usun_caly_zakres', 'nauczyciel_id': self.nauczyciel.id,
-                  'dzien': '2026-10-14', 'od': '14:00', 'do': '16:00'},
+                  'dzien': self.dzien.isoformat(), 'od': '14:00', 'do': '16:00'},
         )
         ok, _ = _zastosuj_zgloszenie(zg, kto=self.szef)
         self.assertTrue(ok)
-        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=date(2026, 10, 14), data_od__week_day=4).exists())
+        self.assertFalse(Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od__gte=self.dzien, data_od__week_day=4).exists())
         self.assertTrue(Dostepnosc.objects.filter(
-            nauczyciel=self.nauczyciel, data_od__gte=date(2026, 10, 14), data_od__week_day=3,
+            nauczyciel=self.nauczyciel, data_od__gte=self.dzien, data_od__week_day=3,
         ).exists())
 
 
@@ -212,19 +212,18 @@ class PrzesunZgloszenieTests(Runda2Bazowa):
         super().setUp()
         self.uczen = _uczen()
         self.lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime(2026, 10, 14, 14, 0)))
-        _slot(self.nauczyciel, date(2026, 10, 14), time(14, 0))
-        _slot(self.nauczyciel, date(2026, 10, 15), time(14, 0))
+        _slot(self.nauczyciel, self.dzien, time(14, 0))
+        _slot(self.nauczyciel, self.dzien2, time(14, 0))
         Dostepnosc.objects.filter(nauczyciel=self.nauczyciel).update(godzina_do=time(15, 0))
     def test_badelna_godzina_25_00_nie_tworzy_zgloszenia(self):
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {
-            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': '2026-10-15', 'nowa_godzina': '25:00',
+            'dzien': self.dzien.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+            'nowy_dzien': self.dzien2.isoformat(), 'nowa_godzina': '25:00',
         })
         self.assertEqual(r.status_code, 400)
         self.assertEqual(Zgloszenie.objects.count(), 0)
 
-NOWE:
     def test_zgloszenie_zawiera_wybrany_termin(self):
         dzis = timezone.localdate()
         pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
@@ -253,7 +252,7 @@ NOWE:
         self.lekcja.odwolana = True
         self.lekcja.save(update_fields=['odwolana'])
         self.client.force_login(self.tutor)
-        r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przywroc_lekcje', 'lekcja_id': self.lekcja.id})
+        r = self.client.post(self.adres, {'dzien': self.dzien.isoformat(), 'akcja': 'przywroc_lekcje', 'lekcja_id': self.lekcja.id})
         self.assertEqual(r.status_code, 403)
         self.lekcja.refresh_from_db()
         self.assertTrue(self.lekcja.odwolana)
