@@ -4473,6 +4473,13 @@ def umow_lekcje_cykliczna(request, uczen_id):
                     + (f' Odwołano {odwolane} starych terminów.' if odwolane else '')
                     + (f' UWAGA: zmieściło się tylko {utworzone} z {razem} terminów — w pozostałych tygodniach korepetytor ma inną dostępność (np. inną przerwę).' if utworzone < razem else ''),
                 )
+        else:
+            messages.success(
+                request,
+                f'Stałe lekcje umówione — wpisano {utworzone} terminów do {do_dnia:%d.%m.%Y}. '
+                'Korepetytor ma zablokowane godziny w kalendarzu.'
+                + (f' Odwołano {odwolane} starych terminów.' if odwolane else ''),
+            )
         # flaga "zajęcia cykliczne" dotyczy ucznia (niezależnie od przedmiotu)
         if utworzone and not uczen.zajecia_cykliczne:
             uczen.zajecia_cykliczne = True
