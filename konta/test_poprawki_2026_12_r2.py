@@ -224,23 +224,29 @@ class PrzesunZgloszenieTests(Runda2Bazowa):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(Zgloszenie.objects.count(), 0)
 
+NOWE:
     def test_zgloszenie_zawiera_wybrany_termin(self):
+        dzis = timezone.localdate()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
+        wt = pon + timedelta(days=1)
+        lekcja = Lekcja.objects.create(uczen=self.uczen, data=timezone.make_aware(datetime.combine(pon, time(14, 0))))
+        _slot(self.nauczyciel, wt, time(14, 0))
+        Dostepnosc.objects.filter(nauczyciel=self.nauczyciel, data_od=wt).update(godzina_do=time(15, 0))
         self.client.force_login(self.tutor)
         r = self.client.post(self.adres, {
-            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00',
+            'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': lekcja.id,
+            'nowy_dzien': wt.isoformat(), 'nowa_godzina': '14:00',
         })
         self.assertEqual(r.status_code, 403)
         zg = Zgloszenie.objects.get(autor=self.tutor)
-        self.assertEqual(zg.dane.get('nowy_dzien'), '2026-10-15')
+        self.assertEqual(zg.dane.get('nowy_dzien'), wt.isoformat())
         self.assertEqual(zg.dane.get('nowa_godzina'), '14:00')
-        self.assertIn('15.10.2026', zg.tresc)
+        self.assertIn(f'{wt:%d.%m.%Y}', zg.tresc)
         self.assertIn('14:00', zg.tresc)
-        # zatwierdzenie zgłoszenia bez ręcznego wyboru bierze termin z zgłoszenia
         ok, komunikat = _zastosuj_zgloszenie(zg, kto=self.szef)
         self.assertTrue(ok)
-        self.lekcja.refresh_from_db()
-        self.assertEqual(timezone.localtime(self.lekcja.data).date(), date(2026, 10, 15))
+        lekcja.refresh_from_db()
+        self.assertEqual(timezone.localtime(lekcja.data).date(), wt)
 
     def test_przywroc_odwolanej_przez_k_to_zgloszenie(self):
         # #25: K nie może sam przywrócić odwołanej lekcji — leci zgłoszenie
