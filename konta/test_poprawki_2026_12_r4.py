@@ -64,14 +64,22 @@ class UmowKolejnaKomunikatyTests(BazaR4):
 
 class PrzesunSyncPierwszaLekcjaTests(BazaR4):
     def test_przesun_przez_szefa_aktualizuje_pierwsza_lekcje(self):
+        dzis = timezone.localdate()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
+        wt = pon + timedelta(days=1)
+        self.uczen.pierwsza_lekcja = timezone.make_aware(datetime.combine(pon, time(14, 0)))
+        self.uczen.save(update_fields=['pierwsza_lekcja'])
+        self.lekcja.data = timezone.make_aware(datetime.combine(pon, time(14, 0)))
+        self.lekcja.save(update_fields=['data'])
+        Dostepnosc.objects.create(nauczyciel=self.nauczyciel, data_od=wt, data_do=wt, godzina_od=time(14, 0), godzina_do=time(16, 0))
         self.client.force_login(self.szef)
         r = self.client.post(self.adres, {
-            'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-            'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00',
+            'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+            'nowy_dzien': wt.isoformat(), 'nowa_godzina': '14:00',
         })
         self.assertEqual(r.status_code, 200, r.content[:200])
         self.uczen.refresh_from_db()
-        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime(2026, 10, 15, 14)))
+        self.assertEqual(timezone.localtime(self.uczen.pierwsza_lekcja), timezone.make_aware(datetime.combine(wt, time(14, 0))))
 
 
 class StawkaSnapshotTests(BazaR4):
@@ -165,11 +173,17 @@ class ZakresTygodnieTests(BazaR4):
 
 class ZgloszeniaZastepowanieTests(BazaR4):
     def test_nowe_zgloszenie_przesuniecia_zastepuje_stare(self):
+        dzis = timezone.localdate()
+        pon = dzis + timedelta(days=(7 - dzis.weekday()) % 7 or 7)  # przyszły poniedziałek
+        wt = pon + timedelta(days=1)
+        self.lekcja.data = timezone.make_aware(datetime.combine(pon, time(14, 0)))
+        self.lekcja.save(update_fields=['data'])
+        Dostepnosc.objects.create(nauczyciel=self.nauczyciel, data_od=wt, data_do=wt, godzina_od=time(14, 0), godzina_do=time(16, 0))
         self.client.force_login(self.tutor)
-        self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-                                      'nowy_dzien': '2026-10-15', 'nowa_godzina': '14:00'})
-        r = self.client.post(self.adres, {'dzien': '2026-10-14', 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
-                                          'nowy_dzien': '2026-10-15', 'nowa_godzina': '15:00'})
+        self.client.post(self.adres, {'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+                                      'nowy_dzien': wt.isoformat(), 'nowa_godzina': '14:00'})
+        r = self.client.post(self.adres, {'dzien': pon.isoformat(), 'akcja': 'przesun_lekcje', 'lekcja_id': self.lekcja.id,
+                                          'nowy_dzien': wt.isoformat(), 'nowa_godzina': '15:00'})
         self.assertEqual(r.status_code, 403)
         aktywne = Zgloszenie.objects.filter(autor=self.tutor, zrealizowane=False)
         self.assertEqual(aktywne.count(), 1)
