@@ -14,6 +14,7 @@
       <p style="margin:0 0 0.25rem;"><strong>[{{ z.kategoria }}]</strong> {{ z.tresc }}</p>
       <p class="podpowiedz" style="margin:0 0 0.25rem;">{{ z.autor.get_full_name|default:z.autor.username }} · {{ z.utworzone|date:'d.m.Y H:i' }}{% if z.strona %} · z: {{ z.strona }}{% endif %}</p>
       {% if z.link_do_lekcji %}<p style="margin:0 0 0.25rem;"><a class="przycisk-maly" href="{{ z.link_do_lekcji }}">➡ Przejdź do lekcji{% if z.dane.uczen %} — {{ z.dane.uczen }}{% endif %}</a></p>{% endif %}
+      {% if z.link_do_dnia %}<p style="margin:0 0 0.25rem;"><a class="przycisk-maly" href="{{ z.link_do_dnia }}">📅 Przejdź do dnia{% if z.dane.od %} ({{ z.dane.od }}–{{ z.dane.do }}){% endif %}</a></p>{% endif %}
       <form method="post" style="display:inline;">{% csrf_token %}
         <input type="hidden" name="zgloszenie_id" value="{{ z.id }}">
         <button type="submit" name="zrealizuj" value="1" class="przycisk-kalendarz">✔ zrealizowane</button>
@@ -28,6 +29,7 @@
       <p style="margin:0 0 0.25rem;"><strong>[{{ z.kategoria }}]</strong> {{ z.tresc }}</p>
       <p class="podpowiedz" style="margin:0 0 0.25rem;">{{ z.autor.get_full_name|default:z.autor.username }} · {{ z.utworzone|date:'d.m.Y H:i' }} · zrobione: {{ z.zrealizowane_kiedy|date:'d.m.Y H:i' }}{% if z.zrealizowane_przez %} przez {{ z.zrealizowane_przez.get_full_name|default:z.zrealizowane_przez.username }}{% endif %}</p>
       {% if z.link_do_lekcji %}<p style="margin:0 0 0.25rem;"><a class="przycisk-maly" href="{{ z.link_do_lekcji }}">➡ Przejdź do lekcji{% if z.dane.uczen %} — {{ z.dane.uczen }}{% endif %}</a></p>{% endif %}
+      {% if z.link_do_dnia %}<p style="margin:0 0 0.25rem;"><a class="przycisk-maly" href="{{ z.link_do_dnia }}">📅 Przejdź do dnia{% if z.dane.od %} ({{ z.dane.od }}–{{ z.dane.do }}){% endif %}</a></p>{% endif %}
       <form method="post" style="display:inline;">{% csrf_token %}
         <input type="hidden" name="zgloszenie_id" value="{{ z.id }}">
         <button type="submit" name="przywroc" value="1" class="przycisk-kalendarz">↩ przywróć do aktywnych</button>

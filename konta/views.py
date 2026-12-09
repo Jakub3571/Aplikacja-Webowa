@@ -115,6 +115,37 @@ def _ostrzez_telefon(tel):
         return None
     return f'Telefon „{t}” wygląda podejrzanie (litery albo za krótki) — sprawdź literówkę (np. litera O zamiast zera).'
 
+def _ostrzez_duplikat(imie, nazwisko, tel, mail, wyklucz_id=None):
+    """Ostrzeżenia o duplikacie ucznia (tylko ostrzeżenia, nie blokada):
+    NAJPIERW dokładne imię+nazwisko (to ten sam uczeń, nie rodzeństwo z tym telefonem),
+    potem sam telefon / e-mail (pokazujemy do 3 trafień)."""
+    msgs = []
+    qs = Uczen.objects.filter(zakonczona=False)
+    if wyklucz_id:
+        qs = qs.exclude(pk=wyklucz_id)
+    imie_n = (imie or '').strip()
+    nazw_n = (nazwisko or '').strip()
+    if imie_n and nazw_n:
+        taki_sam = list(qs.filter(imie_ucznia__iexact=imie_n, nazwisko_rodzica__iexact=nazw_n))
+        if taki_sam:
+            opis = ', '.join(f'{u.imie_ucznia} {u.nazwisko_rodzica}' for u in taki_sam[:3])
+            msgs.append(f'Uwaga: uczeń {opis} już jest w bazie (to samo imię i nazwisko). Sprawdź, czy to nie ten sam uczeń (duplikat).')
+            return msgs
+    tel = (tel or '').strip()
+    if tel not in ('', '-'):
+        tel_norm = _tel_norm(tel)
+        if tel_norm not in ('', '+'):
+            inne = [u for u in qs if _tel_norm(u.telefon_glowny) == tel_norm]
+            if inne:
+                opis = ', '.join(f'{u.imie_ucznia} {u.nazwisko_rodzica}' for u in inne[:3])
+                msgs.append(f'Uwaga: telefon {tel} jest już w bazie — {opis} (może to rodzeństwo). Sprawdź, czy to nie ten sam uczeń (duplikat).')
+    mail = (mail or '').strip()
+    if mail not in ('', '-'):
+        inne_m = list(qs.filter(email_glowny__iexact=mail))
+        if inne_m:
+            opis = ', '.join(f'{u.imie_ucznia} {u.nazwisko_rodzica}' for u in inne_m[:3])
+            msgs.append(f'Uwaga: e-mail {mail} jest już w bazie — {opis}. Sprawdź, czy to nie ten sam uczeń (duplikat).')
+    return msgs
 
 def _norm_link_meet(link):
     """Link Meet bez schematu dostaje https:// („meet.google.com/x” staje się „https://meet.google.com/x”)."""
@@ -155,8 +186,9 @@ OKNO_PROB_SEK = 10 * 60  # okno czasowe: max 5 prób na 10 minut (a nie do końc
 
 
 def moze_edytowac_kalendarz(user, nauczyciel_id):
-    """Kalendarz edytuje: admin/szef albo nauczyciel-właściciel konta."""
-    if czy_szef(user):
+    """Kalendarz edytuje: szef, koordynator (r19: też cudzy kalendarz — odwołuje/przesuwa
+    przy zgłoszeniach) albo nauczyciel-właściciel konta."""
+    if czy_szef(user) or czy_koordynator(user):
         return True
     return getattr(user, 'nauczyciel_id', None) == nauczyciel_id
 
@@ -586,6 +618,10 @@ def _etap_ucznia(uczen):
     # etap z OSTATNIEJ PRZESZŁEJ lekcji — przyszła „kolejna" nie cofa ucznia do „Nowi"
     # lekcja liczy się jako zakończona dopiero 60 min po starcie (trwająca jeszcze lekcja nie wchodzi)
     ostatnia = Lekcja.objects.filter(uczen=uczen, data__lt=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
+    # r19: odwołana PRZYSZŁA lekcja też przenosi ucznia od razu (do „Nie odbyła się” / „Nowi”)
+    odwolana = Lekcja.objects.filter(uczen=uczen, odwolana=True, data__gte=teraz - timedelta(minutes=GODZINA_LEKCJI)).order_by('-data').first()
+    if odwolana and (ostatnia is None or odwolana.data > ostatnia.data):
+        ostatnia = odwolana
     if ostatnia is None:
         return 'nowy'
     if ostatnia.odwolana:
@@ -1248,7 +1284,9 @@ def uczniowie(request):
                 messages.warning(request, _o)
         uczen.kto_umowil = request.user.get_full_name() or request.user.username
         uczen.umowil = request.user
-        # ostrzeżenie o duplikacie: telefon / e-mail już w bazie (inny aktywny uczeń)
+        # ostrzeżenie o duplikacie: najpierw imię+nazwisko, potem telefon / e-mail
+        for _m in _ostrzez_duplikat(uczen.imie_ucznia, uczen.nazwisko_rodzica, uczen.telefon_glowny, uczen.email_glowny):
+            messages.warning(request, _m)
         tel = (uczen.telefon_glowny or '').strip()
         mail = (uczen.email_glowny or '').strip()
         if tel not in ('', '-'):
@@ -2629,7 +2667,7 @@ def kalendarz_dane(request, nauczyciel_id):
             if lekcja_jest_u_nauczyciela(l, nazwa_n)
         ]
         z_lekcjami = [g for g in lekcje_dnia if start <= datetime.strptime(g, '%H:%M').time() < koniec_zakresu]
-        if z_lekcjami and not czy_szef(request.user):
+        if z_lekcjami and not (czy_szef(request.user) or czy_koordynator(request.user)):
             return _prosi_o_koordynatora(
                 request, nauczyciel, dzien_data,
                 f'usunąć zakres {start:%H:%M}–{koniec_zakresu:%H:%M} (tylko ten dzień)',
@@ -2662,7 +2700,7 @@ def kalendarz_dane(request, nauczyciel_id):
             if lekcja_jest_u_nauczyciela(l, nazwa_n)
             and start <= timezone.localtime(l.data).time() < koniec_zakresu
         ]
-        if z_lekcjami and not czy_szef(request.user):
+        if z_lekcjami and not (czy_szef(request.user) or czy_koordynator(request.user)):
             return _prosi_o_koordynatora(
                 request, nauczyciel, dzien_data,
                 f'usunąć CAŁY cykl {start:%H:%M}–{koniec_zakresu:%H:%M} od {dzien_data:%d.%m.%Y} w przód',
@@ -2690,7 +2728,7 @@ def kalendarz_dane(request, nauczyciel_id):
             for l in Lekcja.objects.filter(data__date=dzien_data, odwolana=False)
             if lekcja_jest_u_nauczyciela(l, nazwa_n)
         ]
-        if z_lekcjami and not czy_szef(request.user):
+        if z_lekcjami and not (czy_szef(request.user) or czy_koordynator(request.user)):
             return _prosi_o_koordynatora(
                 request, nauczyciel, dzien_data,
                 'wyczyścić cały dzień (usunąć wszystkie godziny)',
@@ -2706,7 +2744,12 @@ def kalendarz_dane(request, nauczyciel_id):
         nazwa_n = f'{nauczyciel.imie} {nauczyciel.nazwisko}'.strip().lower()
         if not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return JsonResponse({'blad': 'To nie jest lekcja tego korepetytora.'}, status=403)
-        if akcja == 'odwolaj_lekcje' and not lekcja.odwolana and not czy_szef(request.user):
+        if akcja == 'odwolaj_lekcje' and not lekcja.odwolana:
+            start_l = timezone.localtime(lekcja.data)
+            koniec_l = start_l + timedelta(minutes=GODZINA_LEKCJI)
+            if start_l <= timezone.now() < koniec_l:
+                return JsonResponse({'blad': f'Ta lekcja właśnie trwa ({start_l:%H:%M}–{koniec_l:%H:%M}) — nie można jej teraz odwołać. Poczekaj do końca i wypełnij formularz po lekcji (✎).'}, status=400)
+        if akcja == 'odwolaj_lekcje' and not lekcja.odwolana and not (czy_szef(request.user) or czy_koordynator(request.user)):
             if timezone.localtime(lekcja.data) < timezone.now():
                 return JsonResponse({'blad': 'Ta lekcja już minęła — nie odwołuj jej przez ✖. Wypełnij formularz po lekcji (✎) i zaznacz „nie odbyła się”.'}, status=400)
             return _prosi_o_koordynatora(
@@ -2716,7 +2759,7 @@ def kalendarz_dane(request, nauczyciel_id):
                       'dzien': timezone.localtime(lekcja.data).date().isoformat(),
                       'lekcja_id': lekcja.id, 'uczen_id': lekcja.uczen_id, 'uczen': str(lekcja.uczen)},
             )
-        if akcja == 'przywroc_lekcje' and lekcja.odwolana and not czy_szef(request.user):
+        if akcja == 'przywroc_lekcje' and lekcja.odwolana and not (czy_szef(request.user) or czy_koordynator(request.user)):
             # przywracanie odwołanej lekcji przez K też jako zgłoszenie — inaczej uczeń miałby dwie lekcje
             return _prosi_o_koordynatora(
                 request, nauczyciel, timezone.localtime(lekcja.data).date(),
@@ -2752,13 +2795,15 @@ def kalendarz_dane(request, nauczyciel_id):
             return JsonResponse({'blad': 'Nieprawidłowy nowy termin (dzień RRRR-MM-DD, godzina GG:MM, np. 14:30).'}, status=400)
         if nowa_godzina < time(6, 0) or nowa_godzina > time(20, 0):
             return JsonResponse({'blad': f'Godzina {nowa_godzina:%H:%M} jest poza godzinami pracy — lekcje zaczynają się 6:00-20:00 (koniec najpóźniej 21:00).'}, status=400)
+        if timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina)) < timezone.now():
+            return JsonResponse({'blad': f'Ten termin ({nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}) już minął — wybierz przyszły termin.'}, status=400)
         stara = timezone.localtime(lekcja.data)
         pon = stara.date() - timedelta(days=stara.date().weekday())
         if not (pon <= nowy_dzien <= pon + timedelta(days=6)):
             return JsonResponse({'blad': 'Nowy termin musi być w tym samym tygodniu co lekcja.'}, status=400)
         if nowy_dzien == stara.date() and nowa_godzina == stara.time():
             return JsonResponse({'blad': 'To już jest ten termin.'}, status=400)
-        if not czy_szef(request.user):
+        if not (czy_szef(request.user) or czy_koordynator(request.user)):
             # korepetytor: ZAJĘTY termin (koliduje z inną jego lekcją) = od razu ostrzeżenie 400,
             # wolny/poza godzinami = zgłoszenie do koordynatora (403)
             if kolizja_lekcji_nauczyciela(nauczyciel, nowy_dzien, datetime.combine(nowy_dzien, nowa_godzina), pomijaj_uczen_id=lekcja.uczen_id):
@@ -3828,7 +3873,8 @@ def moj_tydzien(request, nauczyciel_id=None):
         nauczyciel_id = getattr(request.user, 'nauczyciel_id', None)
     if not nauczyciel_id:
         raise PermissionDenied
-    if not czy_szef(request.user) and getattr(request.user, 'nauczyciel_id', None) != nauczyciel_id:
+    if (not czy_szef(request.user) and not czy_koordynator(request.user)
+            and getattr(request.user, 'nauczyciel_id', None) != nauczyciel_id):
         raise PermissionDenied
     nauczyciel = get_object_or_404(Nauczyciel, pk=nauczyciel_id)
 
@@ -3863,13 +3909,19 @@ def moj_tydzien(request, nauczyciel_id=None):
     for dzien in dni_tygodnia:
         zakresy = []
         przerwa_dnia = przerwy_dni.get(dzien, nauczyciel.przerwa or 5)
+        # r19: „ostatnia lekcja” pokazuje FAKTYCZNIE dostępny ostatni slot (jak w formularzu)
+        wolne_dnia = [
+            datetime.combine(dzien, datetime.strptime(h, '%H:%M').time())
+            for h in wolne_godziny_nauczyciela(nauczyciel, dzien)
+        ]
         for s, e in _zakresy_dnia(nauczyciel, dzien):
             cyk_sloty = list(Dostepnosc.objects.filter(
                 nauczyciel=nauczyciel, data_od=dzien, cykliczny=True,
                 godzina_od__gte=s.time(), godzina_do__lte=e.time(),
             ))
             sloty_z = _rytm_zakresu(s, e, timedelta(minutes=GODZINA_LEKCJI + przerwa_dnia))
-            ostatnia = sloty_z[-1] if sloty_z else s
+            wolne_w_zakresie = [t for t in wolne_dnia if s <= t < e]
+            ostatnia = wolne_w_zakresie[-1] if wolne_w_zakresie else (sloty_z[-1] if sloty_z else s)
             zakresy.append({
                 'od': s.strftime('%H:%M'), 'do': e.strftime('%H:%M'),
                 'ostatnia': ostatnia.strftime('%H:%M'),
@@ -4788,6 +4840,19 @@ def api_content(request):
 def cms_strony(request):
     """Stary CMS wyłączony — treścią strony zarządza się teraz w nowym panelu /cms/ (SSO)."""
     return redirect('/cms/')
+def _link_do_dnia(zg):
+    """URL /moj-tydzien/<nauczyciel_id>/?rok=..&miesiac=..&dzien=.. dla zgłoszeń z danymi
+    (nauczyciel_id + dzien) — np. „usuń zakres”. Zwraca None, gdy brak danych."""
+    dane = zg.dane or {}
+    nid = dane.get('nauczyciel_id')
+    dzien_txt = dane.get('dzien')
+    if not nid or not dzien_txt:
+        return None
+    try:
+        d = date.fromisoformat(dzien_txt)
+    except ValueError:
+        return None
+    return f'/moj-tydzien/{nid}/?rok={d.year}&miesiac={d.month}&dzien={d.day}'
 
 def _link_do_lekcji(zg):
     """URL /lekcje/?rok=..&miesiac=..#uczen-.. dla zgłoszenia z danymi (lekcja_id / uczen_id / dzien).
@@ -4877,6 +4942,7 @@ def zgloszenia(request):
     # przycisk „Przejdź do lekcji” — miesiąc lekcji + kotwica wiersza ucznia na /lekcje/
     for z in aktywne + zrealizowane:
         z.link_do_lekcji = _link_do_lekcji(z)
+        z.link_do_dnia = _link_do_dnia(z)
     return render(request, 'konta/zgloszenia.html', {
         'aktywne': aktywne,
         'zrealizowane': zrealizowane,
@@ -4899,6 +4965,11 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
         lekcja = Lekcja.objects.filter(pk=dane.get('lekcja_id')).first()
         if not lekcja or not lekcja_jest_u_nauczyciela(lekcja, nazwa_n):
             return False, 'Nie znaleziono lekcji do odwołania.'
+        if akcja == 'odwolaj_lekcje' and not lekcja.odwolana:
+            start_l = timezone.localtime(lekcja.data)
+            koniec_l = start_l + timedelta(minutes=GODZINA_LEKCJI)
+            if start_l <= timezone.now() < koniec_l:
+                return False, f'Ta lekcja właśnie trwa ({start_l:%H:%M}–{koniec_l:%H:%M}) — nie można jej teraz odwołać.'
         lekcja.odwolana = (akcja == 'odwolaj_lekcje')
         lekcja.save(update_fields=['odwolana'])
         if kto is not None:
@@ -4929,6 +5000,8 @@ def _zastosuj_zgloszenie(zg, post=None, kto=None):
             return False, 'Wybierz nowy dzień i godzinę (zgłoszenie nie zawiera poprawnego terminu).'
         if nowa_godzina < time(6, 0) or nowa_godzina > time(20, 0):
             return False, f'Godzina {nowa_godzina:%H:%M} jest poza godzinami pracy — lekcje zaczynają się 6:00-20:00 (koniec najpóźniej 21:00).'
+        if timezone.make_aware(datetime.combine(nowy_dzien, nowa_godzina)) < timezone.now():
+            return False, f'Ten termin ({nowy_dzien:%d.%m.%Y} o {nowa_godzina:%H:%M}) już minął — wybierz przyszły termin.'
         stara = timezone.localtime(lekcja.data)
         pon = stara.date() - timedelta(days=stara.date().weekday())
         if not (pon <= nowy_dzien <= pon + timedelta(days=6)):

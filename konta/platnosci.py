@@ -52,8 +52,15 @@ def _naleznosci_z_danych(uczen, u, do_dnia, naleznosci, wykluczone, lekcje):
         limit = min(limit, uczen.zawieszono_kiedy.date())
     if u.rodzaj == 'po_lekcji':
         # należność pojawia się PO terminie lekcji; odwołana / „nie odbyła się” — znika
+        teraz = timezone.now()
+        dzisiaj = timezone.localdate()
         for lekcja in lekcje:
             if lekcja.data.date() > limit or lekcja.id in wykluczone:
+                continue
+            # r19: lekcja z DZISIAJ nalicza się dopiero PO zakończeniu (60 min) —
+            # trwająca lub przyszła dziś lekcja jeszcze nie daje „winien”
+            lok = timezone.localtime(lekcja.data)
+            if lok.date() == dzisiaj and lok + timedelta(minutes=60) > teraz:
                 continue
             wynik.append({
                 'kwota': u.cena_lekcji,
