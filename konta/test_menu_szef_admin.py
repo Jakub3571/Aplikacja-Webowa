@@ -18,7 +18,6 @@ class MenuSzefAdminTests(TestCase):
         self.admin.is_superuser = False
         self.admin.save()
         self.setter = Pracownik.objects.create_user('setter', 's@f.pl', 'Sup3rHaslo!')
-        self.client = Client()
 
     def test_admin_bez_superuser_widzi_pelne_menu_szefa(self):
         self.client.force_login(self.admin)
