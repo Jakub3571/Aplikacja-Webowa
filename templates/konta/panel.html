@@ -26,7 +26,7 @@
       </nav>
       {% else %}
       <nav class="zakladki">
-        {% if request.user.is_superuser %}
+        {% if czy_szef_ctx %}
         <a href="{% url 'pulpit' %}" class="{% if request.resolver_match.url_name == 'pulpit' %}aktywna{% endif %}">Zadania</a>
         <a href="{% url 'uczniowie' %}" class="{% if request.resolver_match.url_name == 'uczniowie' %}aktywna{% endif %}">Uczniowie</a>
         <a href="{% url 'baza_uczniow' %}" class="{% if request.resolver_match.url_name == 'baza_uczniow' %}aktywna{% endif %}">Baza uczniów</a>
@@ -36,7 +36,7 @@
         <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
         <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
         <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
-        {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
+        {% if czy_szef_ctx %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
 
         {% else %}
@@ -49,7 +49,7 @@
         <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
         <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
         <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
-        {% if request.user.is_superuser %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
+        {% if czy_szef_ctx %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
         {% endif %}
         {% endif %}

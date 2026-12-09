@@ -6,7 +6,7 @@
 <div class="edytuj-uklad">
 <section class="karta">
   <h2>✏️ Edytuj ucznia: {{ uczen.imie_ucznia }} {{ uczen.nazwisko_rodzica }}</h2>
-  {% if request.user.is_superuser %}
+  {% if czy_szef_ctx %}
   <form method="post" style="margin-bottom:1rem;">
     {% csrf_token %}
     <input type="hidden" name="przelacz_fanpage" value="1" />
