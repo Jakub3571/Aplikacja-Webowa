@@ -65,6 +65,7 @@ from .models import (
     Wplata,
     Zgloszenie,
 )
+from .uprawnienia import punkt_kontrolny
 
 from .platnosci import (
     RODZAJE_OKRESOWE,
@@ -1782,7 +1783,9 @@ def edytuj_ucznia(request, uczen_id):
     })
 
 
+# usun_ucznia
 @login_required
+@punkt_kontrolny('usun_ucznia_na_stale')
 def usun_ucznia(request, uczen_id):
     """Usuwa ucznia wraz z jego lekcjami i zwalnia zablokowane godziny u korepetytora.
     TYLKO szef — koordynatorzy i osoby umawiające mogą edytować, ale nie usuwać."""
@@ -1886,7 +1889,9 @@ def archiwum_uczniow(request):
     })
 
 
+# zakoncz_ucznia
 @login_required
+@punkt_kontrolny('zakoncz_wspolprace')
 def zakoncz_ucznia(request, uczen_id):
     """Archiwizuje ucznia: znika z list bieżących, ale zostaje w archiwum (dane i lekcje nietknięte).
     TYLKO szef — koordynator i osoba umawiająca mogą tylko edytować, nie kończą współpracy."""
@@ -2153,7 +2158,9 @@ def edytuj_uzytkownika(request, user_id):
     })
 
 
+# przelacz_konto
 @login_required
+@punkt_kontrolny('dezaktywuj_konto')
 @tylko_szef
 def przelacz_konto(request, user_id):
     """Dezaktywacja konta z potwierdzeniem: GET pokazuje „czy na pewno?”,
@@ -2202,7 +2209,9 @@ def przelacz_konto(request, user_id):
     })
 
 
+# przywroc_konto
 @login_required
+@punkt_kontrolny('przywroc_konto')
 @tylko_szef
 def przywroc_konto(request, user_id):
     """Przywraca konto z Archiwum: is_active=True — konto wraca do zakładki
@@ -2221,7 +2230,9 @@ def przywroc_konto(request, user_id):
     )
     return redirect('archiwum')
 
+# usun_konto
 @login_required
+@punkt_kontrolny('usun_konto_na_stale')
 @tylko_szef
 def usun_konto(request, user_id):
     """Usuwa konto NA ZAWSZE — tylko szef/admin (koordynator nic nie usuwa).
@@ -3564,7 +3575,9 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
     return rozliczenia, rozliczenia_pracownikow, stawki
 
 
+# platnosci
 @login_required
+@punkt_kontrolny('zakladka_platnosci')
 def platnosci(request):
     """Zakładka płatności: lista uczniów, statusy zapłacone i wysyłka raportu.
     Szef i koordynator (edycja i raporty, bez usuwania uczniów)."""
@@ -3723,7 +3736,9 @@ def platnosci(request):
     })
 
 
+# uzytkownicy
 @login_required
+@punkt_kontrolny('zarzadzaj_uzytkownikami')
 def uzytkownicy(request):
     """Zakładka użytkownicy: dodawanie kont i nadawanie uprawnień.
     Admin (szef) widzi wszystko i może zarządzać kontami.

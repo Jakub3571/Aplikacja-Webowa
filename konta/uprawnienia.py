@@ -24,31 +24,35 @@ DO_ZATWIERDZENIA = 'do_zatwierdzenia'
 AKCJE_UPRAWNIENIA = {
     'usun_ucznia_na_stale': {
         'role': ['szef'],
-        'opis': 'Usunięcie ucznia na stałe',
+        'opis': 'Usunięcie ucznia na stałe (wraz z lekcjami)',
+    },
+    'zakoncz_wspolprace': {
+        'role': ['szef'],
+        'opis': 'Zakończenie współpracy z uczniem (archiwizacja)',
     },
     'dezaktywuj_konto': {
-        'role': ['szef', 'koordynator'],
+        'role': ['szef'],
         'opis': 'Dezaktywacja konta pracownika (trafia do archiwum)',
+    },
+    'przywroc_konto': {
+        'role': ['szef'],
+        'opis': 'Przywrócenie konta z archiwum',
     },
     'usun_konto_na_stale': {
         'role': ['szef'],
         'opis': 'Usunięcie konta na stałe z archiwum',
     },
-    'zakoncz_wspolprace': {
-        'role': ['szef'],
-        'opis': 'Zakończenie współpracy z uczniem',
-    },
-    'wyslij_raport_platnosci': {
-        'role': ['szef'],
-        'opis': 'Wysłanie raportu płatności mailem na zewnątrz',
-    },
-    'dodaj_uzytkownika': {
+    'zarzadzaj_uzytkownikami': {
         'role': ['szef', 'koordynator'],
-        'opis': 'Założenie nowego konta pracownika',
+        'opis': 'Zakładka Użytkownicy (dodawanie kont, przegląd)',
+    },
+    'zakladka_platnosci': {
+        'role': ['szef', 'koordynator'],
+        'opis': 'Zakładka Płatności (w tym wysyłka raportu mailem)',
     },
     'webhook_discord': {
         'role': ['szef', 'koordynator', 'korepetytor', 'pracownik'],
-        'opis': 'Powiadomienie Discord przy pierwszej lekcji',
+        'opis': 'Powiadomienie Discord przy pierwszej lekcji (etap 3: wywołanie w POST)',
     },
 }
 

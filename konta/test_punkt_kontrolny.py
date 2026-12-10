@@ -1,6 +1,6 @@
-"""Etap 1 punktu kontrolnego uprawnień (idea Agent Defender):
-model DecyzjaUprawnienia, sprawdz_uprawnienie() i dekorator @punkt_kontrolny.
-Etap 1 NIE zmienia działania istniejących widoków — tylko loguje decyzje."""
+"""Etap 1+2 punktu kontrolnego uprawnień (idea Agent Defender):
+model DecyzjaUprawnienia, sprawdz_uprawnienie(), dekorator @punkt_kontrolny
+podpięty pod wrażliwe widoki. Każda próba (dozwolona/odrzucona) jest w logu."""
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AnonymousUser
@@ -65,11 +65,14 @@ class SprawdzUprawnienieTests(BazaPunktKontrolny):
         self.assertIn('pracownik', powod)
         self.assertEqual(DecyzjaUprawnienia.objects.first().decyzja, ODRZUC)
 
-    def test_koordynator_moze_dezaktywowac_ale_nie_usuwac_na_stale(self):
+    def test_koordynator_nie_moze_dezaktywowac_ani_usuwac_na_stale(self):
+        # zgodne z obecnym działaniem aplikacji: zarządzanie kontami = tylko szef
         decyzja, _ = sprawdz_uprawnienie(self.koordynator, 'dezaktywuj_konto')
-        self.assertEqual(decyzja, DOZWOL)
+        self.assertEqual(decyzja, ODRZUC)
         decyzja, _ = sprawdz_uprawnienie(self.koordynator, 'usun_konto_na_stale')
         self.assertEqual(decyzja, ODRZUC)
+        decyzja, _ = sprawdz_uprawnienie(self.koordynator, 'zarzadzaj_uzytkownikami')
+        self.assertEqual(decyzja, DOZWOL)
 
     def test_nieznana_akcja_fail_closed(self):
         decyzja, powod = sprawdz_uprawnienie(self.szef, 'tajna_akcja')
@@ -129,3 +132,96 @@ class PunktKontrolnyDekoratorTests(BazaPunktKontrolny):
         r = widok(self._request(AnonymousUser()))
         self.assertEqual(r.status_code, 302)
         self.assertEqual(DecyzjaUprawnienia.objects.count(), 0)
+
+
+class PunktKontrolnyIntegracjaTests(BazaPunktKontrolny):
+    """Etap 2: dekoratory na prawdziwych widokach — decyzja zgodna z dawnymi
+    guardami (nic się nie zmienia w działaniu), każda próba jest w logu."""
+
+    def _uczen(self):
+        from datetime import datetime
+        from django.utils import timezone
+        from konta.models import Uczen
+        return Uczen.objects.create(
+            pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 6, 17)),
+            przedmiot='matematyka', poziom='podstawowka',
+            imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
+            telefon_glowny='600100200', email_glowny='e@f.pl',
+            telefon_dodatkowy='', email_dodatkowy='',
+            korepetytor='Anna Kowalska', kto_umowil='szef',
+        )
+
+    def test_pracownik_na_uzytkownikach_dostaje_403_i_log(self):
+        self.client.force_login(self.pracownik)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.get('/uzytkownicy/')
+        self.assertEqual(r.status_code, 403)
+        d = DecyzjaUprawnienia.objects.get()
+        self.assertEqual(d.akcja, 'zarzadzaj_uzytkownikami')
+        self.assertEqual(d.decyzja, ODRZUC)
+        self.assertEqual(d.uzytkownik, self.pracownik)
+        self.assertTrue(d.ip)  # klient testowy ma REMOTE_ADDR
+
+    def test_koordynator_na_uzytkownikach_przechodzi_i_loguje_dozwol(self):
+        self.client.force_login(self.koordynator)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.get('/uzytkownicy/')
+        self.assertEqual(r.status_code, 200)
+        d = DecyzjaUprawnienia.objects.get()
+        self.assertEqual(d.decyzja, DOZWOL)
+        self.assertEqual(d.akcja, 'zarzadzaj_uzytkownikami')
+
+    def test_koordynator_nie_dezaktywuje_konta_403_i_log(self):
+        self.client.force_login(self.koordynator)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.post(f'/uzytkownicy/{self.pracownik.id}/konto/')
+        self.assertEqual(r.status_code, 403)
+        self.pracownik.refresh_from_db()
+        self.assertTrue(self.pracownik.is_active)  # konto nietknięte
+        d = DecyzjaUprawnienia.objects.get()
+        self.assertEqual(d.akcja, 'dezaktywuj_konto')
+        self.assertEqual(d.decyzja, ODRZUC)
+
+    def test_szef_dezaktywuje_konto_i_loguje_dozwol(self):
+        self.client.force_login(self.szef)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.post(f'/uzytkownicy/{self.pracownik.id}/konto/', follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.pracownik.refresh_from_db()
+        self.assertFalse(self.pracownik.is_active)
+        # follow=True przechodzi też przez redirect na /uzytkownicy/ — bierzemy wpis o akcji
+        d = DecyzjaUprawnienia.objects.filter(akcja='dezaktywuj_konto').get()
+        self.assertEqual(d.decyzja, DOZWOL)
+        self.assertEqual(d.akcja, 'dezaktywuj_konto')
+
+    def test_pracownik_nie_zakonczy_wspolpracy_403_i_log(self):
+        uczen = self._uczen()
+        self.client.force_login(self.pracownik)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.post(f'/uczniowie/{uczen.id}/zakoncz/')
+        self.assertEqual(r.status_code, 403)
+        uczen.refresh_from_db()
+        self.assertFalse(uczen.zakonczona)
+        d = DecyzjaUprawnienia.objects.get()
+        self.assertEqual(d.akcja, 'zakoncz_wspolprace')
+        self.assertEqual(d.decyzja, ODRZUC)
+
+    def test_szef_zakonczy_wspolprace_i_loguje_dozwol(self):
+        uczen = self._uczen()
+        self.client.force_login(self.szef)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.post(f'/uczniowie/{uczen.id}/zakoncz/', follow=True)
+        self.assertEqual(r.status_code, 200)
+        uczen.refresh_from_db()
+        self.assertTrue(uczen.zakonczona)
+        d = DecyzjaUprawnienia.objects.filter(akcja='zakoncz_wspolprace').get()
+        self.assertEqual(d.decyzja, DOZWOL)
+
+    def test_pracownik_na_platnosciach_403_i_log(self):
+        self.client.force_login(self.pracownik)
+        DecyzjaUprawnienia.objects.all().delete()
+        r = self.client.get('/platnosci/')
+        self.assertEqual(r.status_code, 403)
+        d = DecyzjaUprawnienia.objects.get()
+        self.assertEqual(d.akcja, 'zakladka_platnosci')
+        self.assertEqual(d.decyzja, ODRZUC)
