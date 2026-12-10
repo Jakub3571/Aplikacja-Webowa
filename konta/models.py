@@ -683,3 +683,37 @@ class PrzypomnienieDzienne(models.Model):
 
     def __str__(self):
         return f'{self.typ} #{self.ref_id} na {self.data:%d.%m.%Y}'
+
+
+class DecyzjaUprawnienia(models.Model):
+    """Punkt kontrolny (idea jak w Agent Defender): każda wrażliwa akcja jest
+    sprawdzana PRZED wykonaniem — decyzja i jej powód zostają zapisane (log)."""
+
+    DOZWOL = 'dozwol'
+    ODRZUC = 'odrzuc'
+    DO_ZATWIERDZENIA = 'do_zatwierdzenia'
+    DECYZJE = (
+        (DOZWOL, 'dozwolona'),
+        (ODRZUC, 'odrzucona'),
+        (DO_ZATWIERDZENIA, 'do zatwierdzenia'),
+    )
+
+    uzytkownik = models.ForeignKey(
+        Pracownik, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='decyzje_uprawnien', verbose_name='kto próbował',
+    )
+    akcja = models.CharField('akcja', max_length=100)
+    decyzja = models.CharField('decyzja', max_length=20, choices=DECYZJE)
+    powod = models.TextField('powód', blank=True)
+    szczegoly = models.TextField('szczegóły', blank=True)
+    ip = models.GenericIPAddressField('adres IP', null=True, blank=True)
+    user_agent = models.CharField('user-agent', max_length=300, blank=True)
+    utworzone = models.DateTimeField('kiedy', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'decyzja uprawnienia'
+        verbose_name_plural = 'decyzje uprawnień'
+        ordering = ['-utworzone']
+
+    def __str__(self):
+        return f'{self.akcja}: {self.decyzja} ({self.uzytkownik})'
