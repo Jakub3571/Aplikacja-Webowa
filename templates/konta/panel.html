@@ -36,6 +36,7 @@
         <a href="{% url 'platnosci' %}" class="{% if request.resolver_match.url_name == 'platnosci' %}aktywna{% endif %}">Płatności</a>
         <a href="{% url 'uzytkownicy' %}" class="{% if request.resolver_match.url_name == 'uzytkownicy' %}aktywna{% endif %}">Użytkownicy</a>
         <a href="{% url 'historia' %}" class="{% if request.resolver_match.url_name == 'historia' %}aktywna{% endif %}">Historia</a>
+        <a href="{% url 'decyzje_uprawnien' %}" class="{% if request.resolver_match.url_name == 'decyzje_uprawnien' %}aktywna{% endif %}">Decyzje</a>
         {% if czy_szef_ctx %}<a href="{% url 'ustawienia' %}" class="{% if request.resolver_match.url_name == 'ustawienia' %}aktywna{% endif %}">Ustawienia</a>{% endif %}
 
 

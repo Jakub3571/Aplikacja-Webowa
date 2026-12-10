@@ -225,3 +225,76 @@ class PunktKontrolnyIntegracjaTests(BazaPunktKontrolny):
         d = DecyzjaUprawnienia.objects.get()
         self.assertEqual(d.akcja, 'zakladka_platnosci')
         self.assertEqual(d.decyzja, ODRZUC)
+
+class StronaLoguDecyzjiTests(BazaPunktKontrolny):
+    """Etap 3 pkt 1: /decyzje-uprawnien/ — log punktu kontrolnego, tylko szef."""
+
+    def test_szef_widzi_log_z_decyzja(self):
+        sprawdz_uprawnienie(self.pracownik, 'usun_konto_na_stale')
+        self.client.force_login(self.szef)
+        r = self.client.get('/decyzje-uprawnien/')
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'usun_konto_na_stale')
+        self.assertContains(r, 'odrzucona')
+        self.assertContains(r, 'tabela-siata')
+
+    def test_pracownik_i_koordynator_nie_widza_logu(self):
+        for u in (self.pracownik, self.koordynator):
+            with self.subTest(u=u.username):
+                self.client.force_login(u)
+                r = self.client.get('/decyzje-uprawnien/')
+                self.assertEqual(r.status_code, 403)
+
+    def test_niezalogowany_dostaje_redirect(self):
+        r = self.client.get('/decyzje-uprawnien/')
+        self.assertEqual(r.status_code, 302)
+
+
+class WebhookDiscordLogTests(BazaPunktKontrolny):
+    """Etap 3 pkt 3: wysłanie webhooka Discord = akcja na zewnątrz → log decyzji."""
+
+    def _uczen(self):
+        from datetime import datetime
+        from django.utils import timezone
+        from konta.models import Uczen
+        return Uczen.objects.create(
+            pierwsza_lekcja=timezone.make_aware(datetime(2026, 10, 6, 17)),
+            przedmiot='matematyka', poziom='srednia rozszerzenie',
+            imie_ucznia='Kasia', nazwisko_rodzica='Nowak', rodzic='Ewa Nowak',
+            telefon_glowny='600100200', email_glowny='e@f.pl',
+            telefon_dodatkowy='', email_dodatkowy='',
+            korepetytor='Anna Kowalska', kto_umowil='szef',
+        )
+
+    def test_wysylka_webhooka_laduje_w_logu(self):
+        import os
+        from unittest import mock
+        from konta.views import wyslij_discord_pierwsza_lekcja
+        uczen = self._uczen()
+        req = RequestFactory().post('/x/')
+        req.user = self.szef
+        with mock.patch.dict(os.environ, {'DISCORD_WEBHOOK_URL': 'https://discord.com/api/webhooks/test/abc'}):
+            with mock.patch('urllib.request.urlopen') as urlopen:
+                odp = mock.MagicMock()
+                odp.status = 204
+                urlopen.return_value.__enter__.return_value = odp
+                wyslij_discord_pierwsza_lekcja(req, uczen)
+        self.assertEqual(urlopen.call_count, 1)
+        d = DecyzjaUprawnienia.objects.filter(akcja='webhook_discord').get()
+        self.assertEqual(d.decyzja, DOZWOL)
+        self.assertEqual(d.uzytkownik, self.szef)
+        self.assertIn('Kasia Nowak', d.szczegoly)
+
+    def test_bez_webhooka_nie_ma_wpisu_w_logu(self):
+        import os
+        from unittest import mock
+        from konta.views import wyslij_discord_pierwsza_lekcja
+        uczen = self._uczen()
+        req = RequestFactory().post('/x/')
+        req.user = self.szef
+        env = {k: v for k, v in os.environ.items() if k != 'DISCORD_WEBHOOK_URL'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch('urllib.request.urlopen') as urlopen:
+                wyslij_discord_pierwsza_lekcja(req, uczen)
+        urlopen.assert_not_called()
+        self.assertFalse(DecyzjaUprawnienia.objects.filter(akcja='webhook_discord').exists())

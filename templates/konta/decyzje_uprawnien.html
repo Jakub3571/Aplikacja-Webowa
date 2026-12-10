@@ -1,0 +1,34 @@
+{% extends 'konta/panel.html' %}
+{% block tytul %}Decyzje uprawnień Nowoczesne Korepetycje{% endblock %}
+{% block panel %}
+<div class="platnosci-uklad">
+  <section class="karta">
+    <h2>Decyzje uprawnień — punkt kontrolny</h2>
+    <p class="podpowiedz">Każda wrażliwa akcja sprawdzana przed wykonaniem: kto próbował, decyzja, powód, IP. Tylko odczyt, tylko szef.</p>
+
+    <div class="tabela-wrapper">
+      <table class="tabela tabela-siata" id="tabela-decyzje" data-szukanie="wylaczone">
+        <thead>
+          <tr><th>Kiedy</th><th>Kto</th><th>Akcja</th><th>Decyzja</th><th>Powód</th><th>Szczegóły</th><th>IP</th><th>User-Agent</th></tr>
+        </thead>
+        <tbody>
+          {% for d in decyzje %}
+          <tr>
+            <td>{{ d.utworzone|date:"d.m.Y H:i" }}</td>
+            <td>{{ d.uzytkownik.get_full_name|default:d.uzytkownik.username|default:"niezalogowany" }}</td>
+            <td>{{ d.akcja }}</td>
+            <td>{% if d.decyzja == 'dozwol' %}<strong style="color:#1a7f37">dozwolona</strong>{% elif d.decyzja == 'odrzuc' %}<strong style="color:#b42318">odrzucona</strong>{% else %}<strong>{{ d.get_decyzja_display }}</strong>{% endif %}</td>
+            <td>{{ d.powod }}</td>
+            <td>{{ d.szczegoly }}</td>
+            <td>{{ d.ip|default:"—" }}</td>
+            <td>{{ d.user_agent|truncatechars:60 }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="pusto">Brak decyzji.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

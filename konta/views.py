@@ -64,8 +64,9 @@ from .models import (
     UstawieniaProwizji,
     Wplata,
     Zgloszenie,
+    DecyzjaUprawnienia,
 )
-from .uprawnienia import punkt_kontrolny
+from .uprawnienia import punkt_kontrolny, sprawdz_uprawnienie
 
 from .platnosci import (
     RODZAJE_OKRESOWE,
@@ -815,6 +816,11 @@ def wyslij_discord_pierwsza_lekcja(request, uczen):
     webhook = wlasny or _os.environ.get('DISCORD_WEBHOOK_URL', '')
     if not webhook:
         return
+    # punkt kontrolny: każde wysłanie powiadomienia NA ZEWNĄTRZ ląduje w logu decyzji
+    sprawdz_uprawnienie(
+        request.user, 'webhook_discord', request=request,
+        szczegoly=f'uczeń {uczen.imie_ucznia} {uczen.nazwisko_rodzica}, korepetytor: {uczen.korepetytor}',
+    )
     discord_id = (getattr(nauczyciel, 'discord_id', '') or '').strip()
     wzmianka = f'<@{discord_id}> ' if discord_id else ''
     tresc = (
@@ -3576,6 +3582,15 @@ def _rozliczenia_za_miesiac(rok, miesiac, wszyscy_uczniowie=None):
 
 
 # platnosci
+@login_required
+@tylko_szef
+def decyzje_uprawnien(request):
+    """Punkt kontrolny — log decyzji uprawnień (tylko szef, tylko odczyt):
+    kto próbował, jaka akcja, decyzja, powód, IP, user-agent, kiedy."""
+    decyzje = DecyzjaUprawnienia.objects.select_related('uzytkownik')[:200]
+    return render(request, 'konta/decyzje_uprawnien.html', {'decyzje': decyzje})
+
+
 @login_required
 @punkt_kontrolny('zakladka_platnosci')
 def platnosci(request):
