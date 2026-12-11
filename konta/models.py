@@ -15,6 +15,14 @@ PRZEDMIOTY = [
     ('geografia', 'geografia'),
     ('polski', 'polski'),
     ('historia', 'historia'),
+    ('niemiecki', 'język niemiecki'),
+    ('hiszpanski', 'język hiszpański'),
+    ('francuski', 'język francuski'),
+    ('informatyka', 'informatyka'),
+    ('filozofia', 'filozofia'),
+    ('wos', 'WOS'),
+    ('przyroda', 'przyroda'),
+    ('programowanie', 'programowanie'),
 ]
 
 
